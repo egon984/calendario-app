@@ -13,8 +13,8 @@ class P(http.server.BaseHTTPRequestHandler):
         b = s.rfile.read(int(s.headers['Content-Length'])); name = s.path[1:]; code = answer.get(name, [201]); code = code.pop(0) if len(code) > 1 else code[0]
         got.append((time.time(), name, dict(s.headers), b, code)); s.send_response(code); s.end_headers()
 threading.Thread(target=http.server.ThreadingHTTPServer(('localhost', 8921), P).serve_forever, daemon=True).start()
-subprocess.run(['rm', '-rf', S_DIR + '/.wrangler']); env = {k: v for k, v in os.environ.items() if 'proxy' not in k.lower()}
-w = subprocess.Popen(['npx', 'wrangler', 'dev', '--port', '8787', '--var', 'ORIGINS:http://localhost:8914', '--var', f'TEST_PUSH:{PUSH}', '--var', 'MAX_DEVICES:6'], cwd=S_DIR, env=env | {'CI': '1', 'WRANGLER_SEND_METRICS': 'false'}, stdout=open('/tmp/wr.log', 'w'), stderr=subprocess.STDOUT, start_new_session=True)
+subprocess.run(['rm', '-rf', ROOT + '/.wrangler', S_DIR + '/.wrangler']); env = {k: v for k, v in os.environ.items() if 'proxy' not in k.lower()}
+w = subprocess.Popen(['npx', 'wrangler', 'dev', '--config', '../wrangler.jsonc', '--persist-to', S_DIR + '/.wrangler/state', '--port', '8787', '--var', 'ORIGINS:http://localhost:8914', '--var', f'TEST_PUSH:{PUSH}', '--var', 'MAX_DEVICES:6'], cwd=S_DIR, env=env | {'CI': '1', 'WRANGLER_SEND_METRICS': 'false'}, stdout=open('/tmp/wr.log', 'w'), stderr=subprocess.STDOUT, start_new_session=True)
 import urllib.request
 def req(m, p, secret=None, body=None, origin='http://localhost:8914'):
     r = urllib.request.Request(API + p, method=m, data=json.dumps(body).encode() if body is not None else None, headers={'Origin': origin, **({'Authorization': 'Bearer ' + secret} if secret else {})})
@@ -75,7 +75,11 @@ try:
         # chiavi del browser cambiate, poi scollegamento e spegnimento
         C.click('#pushSw'); C.wait_for_timeout(1500); Y(C); Y(T, 2500); ok(T.evaluate('devs.size') == 2 and keys(C) == 401, 'secondo dispositivo'); T.evaluate('openSettings()'); T.wait_for_timeout(500); ok('PC Linux (questo)' in T.inner_text('#pushGroup'), 'elenco dei dispositivi')
         T.evaluate("(async()=>{devs.get(own().id).auth='AAAAAAAAAAAAAAAAAAAAAA';rev++;push.sent.clear();await feedAll()})()"); T.wait_for_timeout(1500); ok(T.evaluate("devs.get(own().id).auth") == eb(T.auth) and keys(T) == 401, 'chiavi nuove: coda rifatta')
-        old = T.evaluate('own().id'); T.click('#offBtn'); T.wait_for_timeout(300); T.click('.dialog >> text=Scollega >> nth=-1'); T.wait_for_timeout(2500); ok(T.evaluate('own().id') != old and T.evaluate('devs.size') == 1 and keys(T) == 401, 'scollegato: riceve ancora, da solo'); C.evaluate("push.sent.clear()"); put(C, id='e4', title='Nuovo', date='2027-01-02', time='07:00', notify='07:00'); C.wait_for_timeout(4000); ok(C.evaluate('devs.size') == 1 and f'dispositivi/{old}.json' not in g.files, 'il gruppo lo dimentica')
+        old = T.evaluate('own().id'); T.click('#offBtn'); T.wait_for_timeout(300); T.click('.dialog >> text=Scollega >> nth=-1'); T.wait_for_timeout(2500); ok(T.evaluate('own().id') != old and T.evaluate('devs.size') == 1 and keys(T) == 401, 'scollegato: riceve ancora, da solo'); C.evaluate("push.sent.clear()"); put(C, id='e4', title='Nuovo', date='2027-01-02', time='07:00', notify='07:00')
+        for _ in range(30):
+            C.wait_for_timeout(500)
+            if C.evaluate('devs.size') == 1 and f'dispositivi/{old}.json' not in g.files: break
+        ok(C.evaluate('devs.size') == 1 and f'dispositivi/{old}.json' not in g.files, 'il gruppo lo dimentica')
         C.click('#pushSw'); C.wait_for_timeout(1500); Y(C); ok(not C.evaluate('own()') and not [k for k in g.files if k.startswith('dispositivi/')], 'spente')
         # il service worker mostra il messaggio e il tocco apre l'evento
         cdp = T.context.new_cdp_session(T); regs = []; cdp.on('ServiceWorker.workerRegistrationUpdated', lambda e: regs.extend(e['registrations'])); cdp.send('ServiceWorker.enable'); T.wait_for_timeout(500)
