@@ -318,7 +318,7 @@ $('#monthTitle').addEventListener('click', async () => {
 /* =================== day and calendar lists =================== */
 function evRow(c, e, day, sub, from) {
   return el('button', { class: 'ev' + (from === 'list' && day < today() ? ' past' : '') + (state.picked === e.id ? ' on' : ''), style: '--c:' + c.color, onclick: x => { $$('.ev.on').forEach(r => r.classList.remove('on')); x.currentTarget.classList.add('on'); go({ view: 'event', cal: c.id, id: e.id, day, from }); } },
-    el('span', { class: 'tx' }, el('span', { class: 'tt', style: 'display:block' }, titleOf(e)), sub ? el('span', { class: 'sb', style: 'display:block' }, sub) : null));
+    el('span', { class: 'tx' }, el('span', { class: 'tt', style: 'display:block' }, titleOf(e), e.notify ? el('span', { class: 'nb' + (c.muted ? '' : ' on'), role: 'img', 'aria-label': c.muted ? 'Notifiche del calendario disattivate' : 'Con notifica', title: c.muted ? 'Notifiche del calendario disattivate' : 'Con notifica' }, icon('bell')) : null), sub ? el('span', { class: 'sb', style: 'display:block' }, sub) : null));
 }
 const openDay = d => { state.goal = null; go({ view: 'day', day: d }); };
 function renderDay() {

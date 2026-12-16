@@ -149,6 +149,9 @@ header.bar h1 { font-size: 18px; font-weight: 700; margin: 0 8px; flex: 1; min-w
 .ev .tx { flex: 1; min-width: 0; }
 .ev .tt { font-weight: 600; overflow-wrap: anywhere; }
 .ev .sb { color: var(--dim); font-size: 13.5px; overflow-wrap: anywhere; }
+.ev .nb { display: inline-block; vertical-align: -2px; margin-left: 7px; color: var(--dim); opacity: .7; }
+.ev .nb.on { color: var(--accent); opacity: 1; }
+.ev .nb svg { width: 16px; height: 16px; }
 .ev.past { opacity: .6; }
 .ev.on, .ev.on:hover { background: color-mix(in srgb, var(--c) 18%, transparent); opacity: 1; } /* the event last opened, as in the sidebar */
 .evs h2 { font-size: 14px; color: var(--dim); font-weight: 650; padding: 14px 10px 4px; margin-top: 0; margin-bottom: 0; }
@@ -1757,7 +1760,7 @@ $('#monthTitle').addEventListener('click', async () => {
 /* =================== day and calendar lists =================== */
 function evRow(c, e, day, sub, from) {
   return el('button', { class: 'ev' + (from === 'list' && day < today() ? ' past' : '') + (state.picked === e.id ? ' on' : ''), style: '--c:' + c.color, onclick: x => { $$('.ev.on').forEach(r => r.classList.remove('on')); x.currentTarget.classList.add('on'); go({ view: 'event', cal: c.id, id: e.id, day, from }); } },
-    el('span', { class: 'tx' }, el('span', { class: 'tt', style: 'display:block' }, titleOf(e)), sub ? el('span', { class: 'sb', style: 'display:block' }, sub) : null));
+    el('span', { class: 'tx' }, el('span', { class: 'tt', style: 'display:block' }, titleOf(e), e.notify ? el('span', { class: 'nb' + (c.muted ? '' : ' on'), role: 'img', 'aria-label': c.muted ? 'Notifiche del calendario disattivate' : 'Con notifica', title: c.muted ? 'Notifiche del calendario disattivate' : 'Con notifica' }, icon('bell')) : null), sub ? el('span', { class: 'sb', style: 'display:block' }, sub) : null));
 }
 const openDay = d => { state.goal = null; go({ view: 'day', day: d }); };
 function renderDay() {
@@ -2166,7 +2169,7 @@ async function importArchive(man, found) {
 }
 
 /* =================== settings =================== */
-const VERSION = '18'; // filled in by build.py with the number in sw.js
+const VERSION = '19'; // filled in by build.py with the number in sw.js
 let setAnim = null;
 const trial = () => !!(window.claude && window.claude.use); // the page is open inside Claude, not at its own address
 function openSettings() {
