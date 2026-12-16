@@ -646,6 +646,7 @@ async function importArchive(man, found) {
 }
 
 /* =================== settings =================== */
+const VERSION = '/*VERSION*/'; // filled in by build.py with the number in sw.js
 let setAnim = null;
 const trial = () => !!(window.claude && window.claude.use); // the page is open inside Claude, not at its own address
 function openSettings() {
@@ -680,7 +681,8 @@ function renderSettings() {
         el('div', { class: 'row-btns' }, el('button', { class: 'primary', id: 'ghBtn', onclick: e => connectGH(repo.value, tok.value, e.currentTarget) }, 'Salva e collega')),
         el('ol', {}, ['Crea un repository privato, per esempio «calendario».', 'Su GitHub: Settings → Developer settings → Fine-grained tokens → Generate new token.', 'In «Repository access» scegli solo quel repository; in «Permissions» imposta Contents su «Read and write».', 'Copia il token e incollalo qui. Resta solo su questo dispositivo.'].map(t => el('li', {}, t)))),
       synced() ? el('div', { class: 'row-btns' }, el('button', { class: 'danger', id: 'offBtn', onclick: disconnect }, 'Scollega')) : null),
-    ...(trial() ? [] : [mirrorGroup(), lockGroup()]));
+    ...(trial() ? [] : [mirrorGroup(), lockGroup()]),
+    el('div', { class: 'group about', id: 'about' }, el('img', { src: 'icon-192.png', alt: '' }), el('div', {}, el('h3', {}, 'Calendario'), el('p', { class: 'hint' }, 'Versione ' + VERSION), el('p', { class: 'hint' }, 'Creato da Frederic Bontemps'))));
 }
 function mirrorGroup() {
   const m = cfg.mirror, box = el('div', { class: 'group', id: 'mirrorGroup' }, el('h3', {}, 'Copia di sicurezza'),

@@ -112,7 +112,7 @@ with sync_playwright() as pw:
     ok(p.inner_text('#monthTitle') == 'Marzo 2031' and p.locator('.cell.goal .num').inner_text() == '14', 'vai alla data'); p.click('#todayBtn'); wait(p, 500)
     p.click('#monthTitle'); wait(p, 200); p.click('[aria-label="Anno successivo"]'); p.click('.mgrid >> text=Giugno'); wait(p, 500); ok(p.inner_text('#monthTitle') == 'Giugno 2027', 'anno e mese'); p.click('#todayBtn'); wait(p, 500)
     # export everything, then restore into a clean browser
-    p.click('#setBtn'); wait(p, 300); p.screenshot(path=SHOT + '/d-imp.png')
+    p.click('#setBtn'); wait(p, 300); ok('Frederic Bontemps' in p.inner_text('#about') and 'Versione ' in p.inner_text('#about'), 'informazioni'); p.locator('#about').scroll_into_view_if_needed(); p.screenshot(path=SHOT + '/d-about.png'); p.screenshot(path=SHOT + '/d-imp.png')
     with p.expect_download() as d: p.click('#expAll')
     arch = '/tmp/arch.zip'; d.value.save_as(arch); z = zipfile.ZipFile(arch); ok(z.testzip() is None and sorted(z.namelist()) == ['Lavoro.ics', 'Personale.ics', 'calendario.json'], 'archivio ' + str(z.namelist())); ok('token' not in z.read('calendario.json').decode(), 'niente credenziali')
     ok(p.locator('#testBell').count() == 0, 'la prova compare solo dopo averle attivate'); p.evaluate('pushTest()'); wait(p, 200); ok(p.locator('.banner').count() == 1, 'notifica di prova'); p.click('.banner [aria-label=Chiudi]'); p.click('#setBack'); wait(p, 300)

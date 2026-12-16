@@ -197,6 +197,9 @@ textarea { resize: none; display: block; line-height: 1.45; min-height: 92px; ov
 .add { width: 100%; border: 1px dashed var(--line); background: transparent; border-radius: 10px; min-height: 46px; margin-top: 12px; color: var(--dim); font-weight: 600; font-size: 15px; display: flex; align-items: center; justify-content: center; gap: 8px; }
 .add svg { width: 18px; height: 18px; }
 .del { width: 100%; border: 0; background: var(--card); border: 1px solid var(--line); color: var(--danger); border-radius: 12px; min-height: 48px; font-weight: 600; }
+.about { display: flex; align-items: center; gap: 16px; }
+.about img { width: 56px; height: 56px; border-radius: 14px; flex: none; }
+.about .hint { margin: 2px 0 0; }
 .warn { background: var(--warn-bg); color: var(--warn-fg); border-radius: 10px; padding: 10px 12px; font-size: 14px; margin-top: 12px; }
 .row-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
 .row-btns button { border: 0; border-radius: 10px; padding: 11px 18px; font-weight: 600; background: var(--hover); }
@@ -2030,6 +2033,7 @@ async function importArchive(man, found) {
 }
 
 /* =================== settings =================== */
+const VERSION = '10'; // filled in by build.py with the number in sw.js
 let setAnim = null;
 const trial = () => !!(window.claude && window.claude.use); // the page is open inside Claude, not at its own address
 function openSettings() {
@@ -2064,7 +2068,8 @@ function renderSettings() {
         el('div', { class: 'row-btns' }, el('button', { class: 'primary', id: 'ghBtn', onclick: e => connectGH(repo.value, tok.value, e.currentTarget) }, 'Salva e collega')),
         el('ol', {}, ['Crea un repository privato, per esempio «calendario».', 'Su GitHub: Settings → Developer settings → Fine-grained tokens → Generate new token.', 'In «Repository access» scegli solo quel repository; in «Permissions» imposta Contents su «Read and write».', 'Copia il token e incollalo qui. Resta solo su questo dispositivo.'].map(t => el('li', {}, t)))),
       synced() ? el('div', { class: 'row-btns' }, el('button', { class: 'danger', id: 'offBtn', onclick: disconnect }, 'Scollega')) : null),
-    ...(trial() ? [] : [mirrorGroup(), lockGroup()]));
+    ...(trial() ? [] : [mirrorGroup(), lockGroup()]),
+    el('div', { class: 'group about', id: 'about' }, el('img', { src: 'icon-192.png', alt: '' }), el('div', {}, el('h3', {}, 'Calendario'), el('p', { class: 'hint' }, 'Versione ' + VERSION), el('p', { class: 'hint' }, 'Creato da Frederic Bontemps'))));
 }
 function mirrorGroup() {
   const m = cfg.mirror, box = el('div', { class: 'group', id: 'mirrorGroup' }, el('h3', {}, 'Copia di sicurezza'),
