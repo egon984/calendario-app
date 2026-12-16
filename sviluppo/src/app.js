@@ -241,9 +241,14 @@ function buildMonth(y, m) {
   }
   return box;
 }
-let monthAnim = null;
+let monthAnim = null, resized = false; // resized: the space changed during a slide, so draw again when it ends
 function monthTitle() { const b = $('#monthTitle'); b.textContent = `${cap(MONTHS[state.m - 1])} ${state.y}`; b.append(icon('down')); }
-function renderMonth() { if (monthAnim) monthAnim(); if (drag) return; monthTitle(); $('#months').replaceChildren(buildMonth(state.y, state.m)); renderAgenda(); }
+function renderMonth() {
+  if (monthAnim) monthAnim(); if (drag) return; monthTitle();
+  const a = document.activeElement, on = a && a.matches('.cell') ? a.dataset.d : null; // drawn again, the day in use keeps the focus
+  $('#months').replaceChildren(buildMonth(state.y, state.m)); renderAgenda();
+  if (on) { const c = $(`.cell[data-d="${on}"]`, $('#months')); if (c) c.focus({ preventScroll: true }); }
+}
 // goes to another month, sliding sideways; x = where the finger left the page
 function toMonth(y, m, x = 0, next = null) {
   if (monthAnim) monthAnim();
@@ -259,7 +264,7 @@ function toMonth(y, m, x = 0, next = null) {
   const w = box.clientWidth, o = { duration: Math.max(160, (wide() ? 290 : 470) * (1 - Math.abs(x) / w * .6)), easing: EASE, fill: 'both' };
   const a = old.animate([{ transform: `translateX(${x}px)` }, { transform: `translateX(${-dir * w}px)` }], o);
   const b = neu.animate([{ transform: `translateX(${x + dir * w}px)` }, { transform: 'none' }], o);
-  const done = monthAnim = () => { if (monthAnim !== done) return; monthAnim = null; a.cancel(); b.cancel(); neu.style.transform = ''; box.replaceChildren(neu); };
+  const done = monthAnim = () => { if (monthAnim !== done) return; monthAnim = null; a.cancel(); b.cancel(); neu.style.transform = ''; box.replaceChildren(neu); if (resized) { resized = false; renderMonth(); } };
   b.onfinish = done;
 }
 const step = k => { const n = shift(state.y, state.m, k); toMonth(n.y, n.m); };
@@ -292,7 +297,7 @@ const endSwipe = e => {
   if (!reduced()) { const o = { duration: 200, easing: EASE }; d.cur.animate([{ transform: `translateX(${d.x}px)` }, { transform: 'none' }], o); d.side[k].animate([{ transform: `translateX(${d.x + k * d.w}px)` }, { transform: `translateX(${k * d.w}px)` }], o).onfinish = () => d.side[k].remove(); } else d.side[k].remove();
 };
 mbox.addEventListener('touchend', endSwipe); mbox.addEventListener('touchcancel', endSwipe);
-new ResizeObserver(() => { if (state.view === 'month' || state.view === 'cals') renderMonth(); }).observe(mbox);
+new ResizeObserver(() => { if (state.view !== 'month' && state.view !== 'cals') return; if (monthAnim) resized = true; else renderMonth(); }).observe(mbox);
 
 // the date chooser: year and month with a few taps, or a date typed in full
 $('#monthTitle').addEventListener('click', async () => {
@@ -336,6 +341,10 @@ const dayRows = (d, from) => { const evs = eventsBetween(d, d).get(d) || []; ret
 let agendaDay = null;
 function renderAgenda() {
   if (state.sel == null) return;
+  // on the computer a day without events leaves all the room to the month (what was there stays while it closes)
+  const none = !(eventsBetween(state.sel, state.sel).get(state.sel) || []).length;
+  $('#monthPane').classList.toggle('bare', none);
+  if (none && wide()) { agendaDay = null; return; }
   const d = state.sel, body = $('#agendaBody'), top = d === agendaDay ? body.scrollTop : 0; agendaDay = d;
   $('#agendaTitle').textContent = cap(longDate(d)) + (d === today() ? ' · oggi' : '');
   body.replaceChildren(...dayRows(d, 'month')); body.scrollTop = top;
@@ -933,7 +942,7 @@ async function start() {
   const h = history.state;
   if (h && h.view && h.view !== 'event') show(h);
   else try { if (!h && !wide()) { history.replaceState({ view: 'cals' }, ''); history.pushState({ view: 'month', up: true }, ''); } else history.replaceState({ view: 'month', up: !!(h && h.up) }, ''); show({ view: 'month' }); } catch { show({ view: 'month' }); }
-  setTimeout(() => { motion = true; }, 300);
+  setTimeout(() => { motion = true; document.body.classList.add('moving'); }, 300);
   const find = () => { if (open && cals.has(open.cal) && cals.get(open.cal).events.has(open.id)) { go(open); open = null; } };
   find();
   if (locked()) unlock(true);

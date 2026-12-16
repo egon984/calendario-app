@@ -58,7 +58,7 @@ with sync_playwright() as pw:
     # ---------------------------------------------------------------- computer
     p = page(b)
     ok(p.inner_text('#monthTitle') == 'Dicembre 2026', 'titolo del mese'); ok(p.locator('.row[data-cal]').count() == 1, 'calendario iniziale')
-    day(p, 17); ok('giovedì 17 dicembre' in p.inner_text('#agendaTitle').lower(), 'giorno'); ok('Nessun evento' in p.inner_text('#agendaBody'), 'giorno vuoto')
+    day(p, 17); W = lambda: p.evaluate("(()=>{const a=$('#months').getBoundingClientRect(),b=$('#agenda');return [a.right,getComputedStyle(b).visibility]})()"); ok(W() == [1280, 'hidden'] and p.locator('.cell.sel .num').inner_text() == '17', 'giorno vuoto: tutto al mese ' + str(W()))
     p.click('#monthAdd'); wait(p, 700)
     ok(p.inner_text('#evHead') == 'Nuovo evento', 'titolo iniziale'); new(p, 'Dentista', time='16:00'); ok(p.inner_text('#evHead') == 'Dentista', 'il nome in alto'); ok(p.input_value('#evNotify') == '16:00', "la notifica segue l'ora")
     p.fill('#evNotify', '15:30'); p.dispatch_event('#evNotify', 'change')
@@ -150,6 +150,7 @@ with sync_playwright() as pw:
     ok(p.inner_text('#monthTitle') == 'Marzo 2031' and p.locator('.cell.sel .num').inner_text() == '14', 'vai alla data'); p.click('#todayBtn'); wait(p, 500)
     p.click('#monthTitle'); wait(p, 200); p.click('[aria-label="Anno successivo"]'); p.click('.mgrid >> text=Giugno'); wait(p, 500); ok(p.inner_text('#monthTitle') == 'Giugno 2027', 'anno e mese'); p.click('#todayBtn'); wait(p, 500)
     day(p, 17)
+    ok(W()[0] < 900 and W()[1] == 'visible', 'con eventi la parte destra si apre ' + str(W())); day(p, 18); ok(W() == [1280, 'hidden'], 'senza eventi si chiude ' + str(W())); p.screenshot(path=SHOT + '/d-vuoto.png'); ok(p.evaluate("document.activeElement.dataset.d") == p.evaluate("String(dn('2026-12-18'))"), 'il giorno tiene il fuoco'); p.click('#nextM'); wait(p, 700); ok(p.inner_text('#monthTitle') == 'Gennaio 2027' and p.locator('.month').count() == 1, 'cambio mese'); p.click('#prevM'); wait(p, 700); ok(W()[1] == 'visible', 'oggi ha un evento'); day(p, 17)
     for w, hh in ((1920, 1000), (900, 700), (1280, 800)):
         p.set_viewport_size({'width': w, 'height': hh}); wait(p, 500); r = p.evaluate("(()=>{const q=x=>$(x).getBoundingClientRect();return [q('#sidebar').right,q('#months').left,q('#months').right,q('#agenda').left,q('#agenda').right]})()"); ok(r[0] == r[1] and abs(r[2] - r[3]) < 1 and r[4] == w, f'mese a sinistra, eventi a destra a {w} {r}'); p.screenshot(path=SHOT + f'/d-{w}.png')
     ok('Giovedì 17' in p.inner_text('#agendaTitle') and 'Dentista' in p.inner_text('#agendaBody') and p.locator('#monthAdd').is_visible(), 'eventi del giorno scelto')
