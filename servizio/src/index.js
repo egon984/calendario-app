@@ -3,7 +3,7 @@
 // Here there are only: when to send, the closed message, and the delivery address given by the device's browser.
 import { DurableObject } from 'cloudflare:workers';
 
-const HOUR = 36e5, MAX_JOBS = 500, MAX_BODY = 5000;
+const HOUR = 36e5, MAX_JOBS = 500, MAX_BODY = 5000, KEEP = 24; // hours a message waits for a device that is off
 // only the browsers' own push services, so nobody can use this to send requests elsewhere
 const PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /(^|\.)push\.apple\.com$/, /(^|\.)push\.services\.mozilla\.com$/, /(^|\.)notify\.windows\.com$/];
 const b64url = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -115,7 +115,7 @@ export class Device extends DurableObject {
     if (!me) return this.erase();
     for (const j of this.sql.exec('SELECT * FROM jobs WHERE at <= ? ORDER BY at LIMIT 20', Date.now() + 500).toArray()) {
       let status = 0;
-      if (Date.now() - j.ts < 6 * HOUR) try { status = await this.send(me.endpoint, unb64(j.body)); } catch (e) { console.error('send', e.message); }
+      if (Date.now() - j.ts < KEEP * HOUR) try { status = await this.send(me.endpoint, unb64(j.body)); } catch (e) { console.error('send', e.message); }
       else status = 400; // too old to be useful
       if (status === 404 || status === 410) return this.erase(); // the app was removed, or notifications were turned off
       const again = status === 0 || status === 429 || status >= 500;
@@ -132,7 +132,7 @@ export class Device extends DurableObject {
       const data = b64url(utf8(JSON.stringify({ typ: 'JWT', alg: 'ES256' }))) + '.' + b64url(utf8(JSON.stringify({ aud, exp, sub: this.env.SUBJECT })));
       this.jwt = { aud, exp, auth: `vapid t=${data}.${b64url(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, utf8(data)))}, k=${v.pub}` };
     }
-    const res = await fetch(endpoint, { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(15000), body, headers: { Authorization: this.jwt.auth, 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', TTL: '21600', Urgency: 'high' } });
+    const res = await fetch(endpoint, { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(15000), body, headers: { Authorization: this.jwt.auth, 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', TTL: String(KEEP * 3600), Urgency: 'high' } });
     await res.body?.cancel();
     return res.status;
   }

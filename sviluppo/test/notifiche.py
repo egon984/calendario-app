@@ -32,7 +32,7 @@ try:
     ok(req('GET', '/key', origin='https://altro.it')[0] == 403, 'solo dal calendario'); ok(req('PUT', f'/d/{D1}', K1, {'endpoint': 'https://esempio.it/x'})[0] == 400, 'solo servizi push veri'); ok(req('PUT', f'/d/{D1}', K1, {'endpoint': 'https://fcm.googleapis.com.evil.it/x'})[0] == 400, 'nome simile rifiutato')
     ok(req('GET', f'/d/{D1}', K1)[0] == 404, 'sconosciuto'); ok(req('PUT', f'/d/{D1}', K1, {'endpoint': PUSH + 'raw'})[0] == 200, 'registrato'); ok(req('GET', f'/d/{D1}', 'x' * 43)[0] == 403 and req('PUT', f'/d/{D1}', 'x' * 43, {'endpoint': PUSH + 'raw'})[0] == 403, 'segreto sbagliato')
     ok(req('POST', f'/d/{D1}', K1, {'add': [['corto', 1, 'aa']]})[0] == 400, 'dati non validi')
-    now = int(time.time() * 1000); answer['raw'] = [503, 201]; req('POST', f'/d/{D1}', K1, {'add': [['k' * 12, now + 1500, 'AAAA'], ['v' * 12, now - 7 * 3600000, 'AAAA']]}); time.sleep(4)
+    now = int(time.time() * 1000); answer['raw'] = [503, 201]; req('POST', f'/d/{D1}', K1, {'add': [['k' * 12, now + 1500, 'AAAA'], ['v' * 12, now - 25 * 3600000, 'AAAA']]}); time.sleep(4)
     ok(len([g for g in got if g[1] == 'raw']) == 1 and abs(got[0][0] * 1000 - now - 1500) < 900, 'in orario, e non i troppo vecchi'); time.sleep(15); ok([g[4] for g in got if g[1] == 'raw'] == [503, 201], 'riprova dopo un errore ' + str([g[4] for g in got])); ok(json.loads(req('GET', f'/d/{D1}', K1)[1]) == {'keys': []}, 'lista vuota dopo l’invio')
     answer['raw'] = [410]; req('POST', f'/d/{D1}', K1, {'add': [['z' * 12, now, 'AAAA']]}); time.sleep(2); ok(req('GET', f'/d/{D1}', K1)[0] == 404, 'dispositivo sparito: cancellato')
     # l'app
@@ -63,7 +63,7 @@ try:
         if n.hour < 23:
             put(C, **ev); C.wait_for_timeout(3500); raw = open('/dev/null')
             while time.time() < n.timestamp() + 3: C.wait_for_timeout(500)
-            m = msgs(T)[1:]; ok(len(m) == 1 and m[0][1]['t'] == 'Dentista 🦷' and m[0][1]['b'] == 'Oggi, ' + ev['time'] and 0 <= m[0][0] - n.timestamp() < 2, f"puntuale sul telefono chiuso ({[round(x[0] - n.timestamp(), 2) for x in m]} s)"); ok(m[0][1]['d']['id'] == 'e1', 'apre l’evento giusto')
+            m = msgs(T)[1:]; ok(m and m[0][2]['TTL'] == '86400', 'attesa di 24 ore'); ok(len(m) == 1 and m[0][1]['t'] == 'Dentista 🦷' and m[0][1]['b'] == 'Oggi, ' + ev['time'] and 0 <= m[0][0] - n.timestamp() < 2, f"puntuale sul telefono chiuso ({[round(x[0] - n.timestamp(), 2) for x in m]} s)"); ok(m[0][1]['d']['id'] == 'e1', 'apre l’evento giusto')
         put(C, id='e2', title='Serie', date='2027-01-04', time='10:00', notify='10:00', rrule='FREQ=WEEKLY;BYDAY=MO', alerts=[{'n': 1, 'u': 'd'}]); C.wait_for_timeout(3500)
         T.goto(URL); T.wait_for_timeout(2500); k = keys(T); ok(90 < k < 112, f'un anno di ripetizioni ({k})'); ok(T.evaluate("upcoming().pop().g") == 'rinnovo', 'promemoria di rinnovo')
         C.evaluate("saveMeta(calendars()[0],{muted:true})"); C.wait_for_timeout(3500); ok(keys(T) == 0, 'calendario silenziato: niente in coda'); C.evaluate("saveMeta(calendars()[0],{muted:false})"); C.wait_for_timeout(3500); ok(keys(T) == k, 'riattivato'); C.evaluate("withUndo('x',()=>dropEvent(calendars()[0],'e2'))"); C.wait_for_timeout(3500); ok(keys(T) <= 2, 'evento eliminato')
@@ -84,8 +84,10 @@ try:
         C.click('#pushSw'); C.wait_for_timeout(1500); Y(C); ok(not C.evaluate('own()') and not [k for k in g.files if k.startswith('dispositivi/')], 'spente')
         # il service worker mostra il messaggio e il tocco apre l'evento
         cdp = T.context.new_cdp_session(T); regs = []; cdp.on('ServiceWorker.workerRegistrationUpdated', lambda e: regs.extend(e['registrations'])); cdp.send('ServiceWorker.enable'); T.wait_for_timeout(500)
-        cdp.send('ServiceWorker.deliverPushMessage', {'origin': URL[:-1], 'registrationId': regs[0]['registrationId'], 'data': json.dumps({'t': 'Ciao', 'b': 'Oggi', 'g': 'x', 'd': {'view': 'event', 'cal': 'personale', 'id': 'e3', 'day': 20820}})}); T.wait_for_timeout(800)
-        nn = T.evaluate("navigator.serviceWorker.ready.then(r=>r.getNotifications()).then(l=>l.map(n=>[n.title,n.body,n.data.id]))"); ok(nn == [['Ciao', 'Oggi', 'e3']], 'mostrata ' + str(nn))
+        day0 = T.evaluate('today()'); wd = T.evaluate('cap(longDate(today()+3,false))')
+        for k, (dd, tm, want) in enumerate([(-1, '16:00', 'Ieri, 16:00'), (0, '16:00', 'Oggi, 16:00'), (1, None, 'Domani · tutto il giorno'), (3, '09:30', wd + ', 09:30')]):
+            cdp.send('ServiceWorker.deliverPushMessage', {'origin': URL[:-1], 'registrationId': regs[0]['registrationId'], 'data': json.dumps({'t': 'Ciao', 'b': 'vecchio', 'g': f'x{k}', 'd': {'view': 'event', 'cal': 'personale', 'id': 'e3', 'day': day0 + dd, 'time': tm}})}); T.wait_for_timeout(700)
+            nn = T.evaluate("g=>navigator.serviceWorker.ready.then(r=>r.getNotifications({tag:g})).then(l=>l.map(n=>[n.title,n.body,n.data.id]))", f'x{k}'); ok(nn == [['Ciao', want, 'e3']], 'mostrata ' + str(nn))
         T.goto('about:blank'); T.goto(URL + '#apri=' + __import__('urllib.parse', fromlist=['quote']).quote(json.dumps({'view': 'event', 'cal': 'personale', 'id': 'e3', 'day': 20820, 'from': 'day'}))); T.wait_for_timeout(1200); ok(T.evaluate('state.view') == 'event' and T.input_value('#evTitle') == 'Tante' and '#apri' not in T.url, 'aperta dall’avviso')
         # attive di default
         N = device(b, 'nuovo', 'default', False); N.wait_for_timeout(900); ok('Attiva le notifiche' in N.inner_text('.dialog') and not N.evaluate('own()'), 'alla prima apertura chiede'); N.screenshot(path='/tmp/chiede.png'); N.click('text=Continua'); N.wait_for_timeout(1500); ok(N.evaluate('devs.size') == 1 and N.evaluate('!!own()'), 'attive con un tocco')

@@ -1256,7 +1256,7 @@ async function seal(dev, text) {
 function upcoming() {
   const now = Date.now(), end = at(today() + HORIZON, '00:00'), out = []; let more = false;
   for (const c of calendars()) if (!c.muted) for (const e of c.events.values()) {
-    for (const f of firesBetween(e, now, end)) out.push({ ts: f.ts, t: titleOf(e).slice(0, 120), b: firedWords(f, e), g: `${e.id}-${f.ts}`.slice(-120), d: { view: 'event', cal: c.id, id: e.id, day: f.day, from: 'day' } });
+    for (const f of firesBetween(e, now, end)) out.push({ ts: f.ts, t: titleOf(e).slice(0, 120), b: firedWords(f, e), g: `${e.id}-${f.ts}`.slice(-120), d: { view: 'event', cal: c.id, id: e.id, day: f.day, time: e.time, from: 'day' } });
     if (e.rrule && !more && firesBetween(e, end, end + 370 * DAY).length) more = true;
   }
   out.sort((a, b) => a.ts - b.ts);

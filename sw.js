@@ -1,6 +1,6 @@
 // Keeps the page itself on the device so it opens without a connection.
 // The calendars live in IndexedDB; GitHub API calls are never cached here.
-const CACHE = 'calendario-v7';
+const CACHE = 'calendario-v8';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -35,9 +35,15 @@ self.addEventListener('fetch', e => {
 });
 
 // a message from the service: only this device can read it, and the browser has already opened it here
+// the day is put into words here, on arrival: a message can wait up to a day for a device that was off
+function when(d) {
+  const n = new Date(), k = d.day - Math.round(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()) / 864e5);
+  const w = { '-1': 'Ieri', 0: 'Oggi', 1: 'Domani' }[k] || new Date(d.day * 864e5).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).replace(/^./, c => c.toUpperCase());
+  return w + (d.time ? ', ' + d.time : ' · tutto il giorno');
+}
 self.addEventListener('push', e => {
   let d = {}; try { d = e.data.json(); } catch {}
-  e.waitUntil(self.registration.showNotification(d.t || 'Calendario', { body: d.b || 'Hai un evento in calendario', tag: d.g, data: d.d, icon: 'icon-192.png', lang: 'it' }));
+  e.waitUntil(self.registration.showNotification(d.t || 'Calendario', { body: d.d && Number.isInteger(d.d.day) ? when(d.d) : d.b || 'Hai un evento in calendario', tag: d.g, data: d.d, icon: 'icon-192.png', lang: 'it' }));
 });
 // a tap on a notification opens its event
 self.addEventListener('notificationclick', e => {
