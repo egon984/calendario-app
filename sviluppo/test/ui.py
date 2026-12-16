@@ -43,6 +43,9 @@ def new(p, title, **k):
     p.fill('#evTitle', title)
     if k.get('allday'): p.click('text=Tutto il giorno')
     if k.get('time'): p.fill('#evTime', k['time']); p.dispatch_event('#evTime', 'change')
+def every(p, k):
+    if p.get_attribute('#evRep', 'aria-checked') == 'false': p.click('#evRep')
+    p.select_option('[aria-label="Unità della ripetizione"]', k)
 def save(p): p.click('#evSave'); wait(p, 700)
 def day(p, d): p.click(f'.month .cell:not(.out):has(.num:text-is("{d}"))'); wait(p, 700)
 ev = lambda p: p.evaluate('[...cals.values()].flatMap(c=>[...c.events.values()].map(e=>({...e,cal:c.name})))')
@@ -66,11 +69,11 @@ with sync_playwright() as pw:
     e = ev(p)[0]; ok(e['time'] == '16:00' and e['notify'] == '15:30' and len(e['alerts']) == 5 and e['base'] == 'event', 'salvato'); ok(p.evaluate('state.view') == 'day', 'torna al giorno')
     ok('Dentista' in p.inner_text('#dayBody'), 'elenco del giorno'); back(p); ok(dots(p) == ['2026-12-17'], 'nel mese')
     # first Monday of the month
-    day(p, 7); p.click('#dayAdd'); wait(p, 700); new(p, 'Riunione', time='10:00'); p.select_option('select[aria-label=Ripetizione]', 'y'); ok(p.locator('[aria-label="Quale giorno"]').count() == 0 and p.locator('#repText').count() == 0, 'ogni anno: niente data ripetuta'); p.screenshot(path=SHOT + '/d-anno.png'); p.select_option('select[aria-label=Ripetizione]', 'm'); ok(p.evaluate('ruleOf(draft.v)') == 'FREQ=MONTHLY;BYMONTHDAY=7', 'ogni mese: il giorno della data'); p.fill('#evDate', '2026-12-31'); p.dispatch_event('#evDate', 'change'); p.evaluate('document.activeElement.blur()'); wait(p, 300); ok('vengono saltati' in p.inner_text('#evBody'), 'mesi corti'); p.fill('#evDate', '2026-12-07'); p.dispatch_event('#evDate', 'change'); p.evaluate('document.activeElement.blur()'); wait(p, 300); p.click('text=Data variabile'); p.select_option('[aria-label=Mese]', '0')
+    day(p, 7); p.click('#dayAdd'); wait(p, 700); new(p, 'Riunione', time='10:00'); every(p, 'y'); ok(p.locator('[aria-label="Quale giorno"]').count() == 0 and p.locator('#repText').count() == 0, 'ogni anno: niente data ripetuta'); p.screenshot(path=SHOT + '/d-anno.png'); every(p, 'm'); ok(p.evaluate('ruleOf(draft.v)') == 'FREQ=MONTHLY;BYMONTHDAY=7', 'ogni mese: il giorno della data'); p.fill('#evDate', '2026-12-31'); p.dispatch_event('#evDate', 'change'); p.evaluate('document.activeElement.blur()'); wait(p, 300); ok('vengono saltati' in p.inner_text('#evBody'), 'mesi corti'); p.fill('#evDate', '2026-12-07'); p.dispatch_event('#evDate', 'change'); p.evaluate('document.activeElement.blur()'); wait(p, 300); p.click('text=Data variabile'); p.select_option('[aria-label=Mese]', '0')
     ok(p.evaluate('ruleOf(draft.v)') == 'FREQ=MONTHLY;BYDAY=1MO', 'primo lunedì'); p.screenshot(path=SHOT + '/d-ripeti.png'); save(p); back(p)
     p.click('#nextM'); wait(p, 500); ok(dots(p) == ['2027-01-04'], 'primo lunedì ' + str(dots(p))); ok(p.inner_text('#monthTitle') == 'Gennaio 2027', 'mese dopo')
     # weekly, then changes to one / following / all
-    day(p, 5); p.click('#dayAdd'); wait(p, 700); new(p, 'Palestra', time='19:00'); p.select_option('select[aria-label=Ripetizione]', 'w'); p.click('.wdpick button[aria-label=venerdì]'); save(p); back(p)
+    day(p, 5); p.click('#dayAdd'); wait(p, 700); new(p, 'Palestra', time='19:00'); every(p, 'w'); p.click('.wdpick button[aria-label=venerdì]'); save(p); back(p)
     ok([d for d in dots(p) if d[8:] not in ('04', '01')] == ['2027-01-05', '2027-01-08', '2027-01-12', '2027-01-15', '2027-01-19', '2027-01-22', '2027-01-26', '2027-01-29'], 'settimanale')
     day(p, 12); p.click('.ev:has-text("Palestra")'); wait(p, 700); ok(p.is_disabled('#evSave'), 'Salva spento senza modifiche'); p.fill('#evTitle', 'Palestra corta'); p.click('#evSave'); wait(p, 200); p.screenshot(path=SHOT + '/d-ambito.png'); p.click('text=Solo questo'); wait(p, 700)
     ok('Palestra corta' in p.inner_text('#dayBody') and p.locator('#dayBody .ev').count() == 1, 'solo questo'); back(p)
@@ -93,8 +96,23 @@ with sync_playwright() as pw:
     ok(sorted((x['date'], x['rrule'], tuple(x['ex'])) for x in F()) == [('2027-05-09', r['rrule'], ('2028-05-14',)), ('2028-05-21', None, ())], 'una volta sola spostata ' + str(F())); p.evaluate("dropEvent(calendars()[0],'%s')" % [x for x in F() if not x['rrule']][0]['id']); p.evaluate("go({view:'month'})"); wait(p, 700)
     opn(2029, 5, 13); p.select_option('[aria-label=Quale]', '-1'); p.select_option('[aria-label=Mese]', '3'); p.click('#evSave'); wait(p, 300); p.click('.dialog >> text=Tutti'); wait(p, 700); x = F(); ok(len(x) == 1 and (x[0]['date'], x[0]['rrule'], x[0]['ex']) == ('2027-03-28', 'FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU', ['2028-03-26']), 'regola cambiata per tutti ' + str(x)); p.evaluate("go({view:'month'})"); wait(p, 700)
     opn(2027, 3, 28); p.select_option('[aria-label=Giorno]', 'day'); p.select_option('[aria-label=Mese]', '0'); ok(p.evaluate('ruleOf(draft.v)') == 'FREQ=MONTHLY;BYMONTHDAY=-1' and 'giovedì 31 dicembre 2026' in p.inner_text('#dynText'), p.inner_text('#dynText')); p.select_option('[aria-label=Quale]', '1'); ok(p.input_value('[aria-label=Giorno]') == '7', 'torna al giorno della settimana'); p.evaluate('draft=null'); p.evaluate("dropEvent(calendars()[0],'%s');go({view:'month'})" % F()[0]['id']); wait(p, 700); p.evaluate("jump(today(),false)"); wait(p, 700)
+    # every kind of repetition already saved: opened it reads the same, and saved again it gives the same days
+    R = ['FREQ=DAILY', 'FREQ=DAILY;INTERVAL=3', 'FREQ=WEEKLY', 'FREQ=WEEKLY;BYDAY=TU,FR', 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE,SU', 'FREQ=WEEKLY;BYDAY=TU;UNTIL=20280301', 'FREQ=MONTHLY', 'FREQ=MONTHLY;BYMONTHDAY=29', 'FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=29;UNTIL=20290101', 'FREQ=MONTHLY;BYMONTHDAY=-1', 'FREQ=MONTHLY;BYDAY=-1TU', 'FREQ=MONTHLY;INTERVAL=2;BYDAY=2SU', 'FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1', 'FREQ=YEARLY', 'FREQ=YEARLY;INTERVAL=2', 'FREQ=YEARLY;INTERVAL=2;BYMONTH=12;BYMONTHDAY=29', 'FREQ=YEARLY;BYMONTH=5;BYDAY=2SU', 'FREQ=YEARLY;INTERVAL=2;BYMONTH=5;BYDAY=2SU', 'FREQ=MONTHLY;BYMONTHDAY=1,15', 'FREQ=YEARLY;BYDAY=20MO', 'FREQ=WEEKLY;INTERVAL=2;WKST=SU;BYDAY=SU,MO']
+    days = lambda i: p.evaluate("i=>{const e=cals.get('personale').events.get(i);return expand(e,dn('2026-01-01'),dn('2045-01-01')).map(iso)}", i); wrong = []
+    for k, rule in enumerate(R):
+        for nth in (0, 2):
+            i = f'rip{k}-{nth}'; p.evaluate("([i,r])=>{const e=cleanEvent({id:i,title:'R',date:'2026-12-29',time:'10:00',notify:'10:00',rrule:r});e.date=iso(nextOcc(e,dn(e.date)));const c=cals.get('personale');const d=expand(e,dn(e.date),dn(e.date)+4000);if(d[1])e.ex=[iso(d[1])];putEvents(c,[e])}", [i, rule]); was = days(i)
+            p.evaluate("([i,n])=>go({view:'event',cal:'personale',id:i,day:dn(n),from:'day'})", [i, was[nth]]); wait(p, 600); same = p.is_disabled('#evSave')
+            p.fill('#evNotes', 'x'); p.click('#evSave'); wait(p, 200)
+            if p.locator('.dialog').count(): p.click('.dialog >> text=Tutti')
+            wait(p, 600); now = days(i)
+            if not same or now != was: wrong.append((rule, nth, same, was[:4], now[:4]))
+            p.evaluate("i=>{dropEvent(cals.get('personale'),i);go({view:'month'})}", i); wait(p, 600)
+    ok(not wrong, f'ripetizioni già salvate intatte {wrong}')
+    day(p, 23); p.click('#dayAdd'); wait(p, 700); new(p, 'Bolletta', time='10:00'); ok(p.locator('[aria-label="Ogni quanto"]').count() == 0, 'spenta: nient’altro'); every(p, 'y'); p.fill('[aria-label="Ogni quanto"]', '2'); p.evaluate('document.activeElement.blur()'); wait(p, 300); ok(p.evaluate("$('.every').innerText.replace(/\\s+/g,' ')").startswith('Ogni') and p.evaluate("$('.every select').selectedOptions[0].textContent") == 'anni' and 'Ogni anno' not in p.inner_text('#evBody'), 'ogni 2 anni, detto una volta'); p.locator('.every').scroll_into_view_if_needed(); p.screenshot(path=SHOT + '/d-ogni2.png')
+    p.click('#evRep'); ok(p.evaluate('ruleOf(draft.v)') is None, 'spenta'); p.click('#evRep'); ok(p.evaluate('ruleOf(draft.v)') == 'FREQ=YEARLY;INTERVAL=2;BYMONTH=12;BYMONTHDAY=23', 'riaccesa com’era'); p.evaluate("draft=null;go({view:'month'})"); wait(p, 700)
     # the wheel of the iPhone: many changes while the field is open, which must stay the same field
-    day(p, 23); p.click('#dayAdd'); wait(p, 700); new(p, 'Ruota', time='10:00'); p.click('#addAlert'); p.select_option('select[aria-label=Ripetizione]', 'w'); p.click('text=In una data')
+    day(p, 23); p.click('#dayAdd'); wait(p, 700); new(p, 'Ruota', time='10:00'); p.click('#addAlert'); every(p, 'w'); p.click('text=In una data')
     for sel_, vals in (('#evNotify', ['09:59', '09:45', '08:45']), ('#evUntil', ['2027-02-01', '2027-03-01', '2027-03-10']), ('#evTime', ['11:00', '12:00', '12:30']), ('#evDate', ['2026-12-24', '2026-12-25'])):
         p.focus(sel_); p.evaluate("s=>{window.was=document.querySelector(s)}", sel_)
         for x in vals: p.evaluate("([s,x])=>{const i=document.querySelector(s);i.value=x;i.dispatchEvent(new Event('input',{bubbles:true}));i.dispatchEvent(new Event('change',{bubbles:true}))}", [sel_, x]); wait(p, 400)

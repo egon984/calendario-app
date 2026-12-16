@@ -191,6 +191,8 @@ textarea { resize: none; display: block; line-height: 1.45; min-height: 92px; ov
 .switch i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: transform .2s var(--ease); }
 .switch[aria-checked=true] i { background: var(--accent); }
 .switch[aria-checked=true] i::after { transform: translateX(18px); }
+.every { margin-top: 10px; }
+.every input { flex: 0 0 84px; }
 .alert { margin-top: 10px; }
 .alert .cols { gap: 8px; }
 .alert input { flex: 0 0 68px; }
@@ -1830,12 +1832,15 @@ function renderEvent() {
   // the weekday (and "first Monday") of the rule follow the date, unless they had been chosen otherwise
   const followDate = d => { const o = formDefaults(v.date), n = formDefaults(d), f = v.rep; v.date = d; if (!f || f.freq === 'x') return; if (sameSet(f.days, o.days)) f.days = n.days; if (f.pos === o.pos && f.wd === o.wd) { f.pos = n.pos; f.wd = n.wd; } };
   const drawRep = () => {
-    const f = v.rep, redo = () => { drawRep(); drawBell(); check(); }, kids = [el('h3', {}, 'Ripetizione')];
-    if (!v.dyn) kids.push(sel([['', 'Mai'], ['d', 'Ogni giorno'], ['w', 'Ogni settimana'], ['m', 'Ogni mese'], ['y', 'Ogni anno'], ...(f && f.freq === 'x' ? [['x', 'Regola personalizzata (importata)']] : [])], f ? f.freq : '', k => { v.rep = k === '' ? null : k === 'x' ? f : { ...formDefaults(v.date), n: 1, until: f ? f.until : null, freq: k }; redo(); }, 'Ripetizione'));
-    if (f && f.freq !== 'x') {
-      const u = { d: ['giorno', 'giorni'], w: ['settimana', 'settimane'], m: ['mese', 'mesi'], y: ['anno', 'anni'] }[f.freq];
-      const n = el('input', { type: 'number', min: 1, max: 999, value: f.n, inputmode: 'numeric', 'aria-label': 'Ogni quanto', onchange: () => { f.n = Math.min(999, Math.max(1, parseInt(n.value, 10) || 1)); n.value = f.n; settle(); } });
-      kids.push(el('div', { class: 'cols', style: 'margin-top:10px' }, el('span', { class: 'fix' }, 'Ogni'), n, el('span', {}, u[f.n === 1 ? 0 : 1])));
+    const f = v.rep, redo = () => { drawRep(); drawBell(); check(); }, kids = [];
+    const start = k => ({ ...formDefaults(v.date), n: f && f.n || 1, until: f ? f.until : null, freq: k });
+    // a floating date repeats by its nature; the others have a switch, which remembers what it turned off
+    kids.push(v.dyn ? el('h3', {}, 'Ripetizione') : el('button', { type: 'button', class: 'switch', id: 'evRep', role: 'checkbox', 'aria-checked': String(!!f), onclick: () => { if (f) { other.rule = f; v.rep = null; } else v.rep = other.rule || start('w'); redo(); } }, el('span', {}, 'Ripetizione'), el('i')));
+    if (f) {
+      const u = { d: ['giorno', 'giorni'], w: ['settimana', 'settimane'], m: ['mese', 'mesi'], y: ['anno', 'anni'] }, one = f.n === 1 ? 0 : 1;
+      const n = f.freq === 'x' ? null : el('input', { type: 'number', min: 1, max: 999, value: f.n, inputmode: 'numeric', 'aria-label': 'Ogni quanto', onchange: () => { f.n = Math.min(999, Math.max(1, parseInt(n.value, 10) || 1)); n.value = f.n; settle(); } });
+      const unit = v.dyn ? el('span', {}, u[f.freq][one]) : sel([...(f.freq === 'x' ? [['x', 'Regola personalizzata (importata)']] : []), ...Object.entries(u).map(([k, w]) => [k, (f.freq === 'x' ? 'Ogni ' : '') + w[one && n ? 1 : 0]])], f.freq, k => { v.rep = start(k); redo(); }, 'Unità della ripetizione');
+      kids.push(el('div', { class: 'cols every' }, n ? el('span', { class: 'fix' }, 'Ogni') : null, n, unit));
       if (f.freq === 'w') kids.push(el('div', { class: 'wdpick' }, WDAYS.slice(1).map((d, i) => el('button', { type: 'button', 'aria-label': d, 'aria-pressed': String(f.days.includes(i + 1)), onclick: () => { const on = f.days.includes(i + 1); if (on && f.days.length === 1) return; f.days = on ? f.days.filter(x => x !== i + 1) : [...f.days, i + 1].sort(); redo(); } }, cap(d.slice(0, 3))))));
       // the day is the one of the event's date, so there is nothing to choose: "the second Sunday" and the like are floating dates
       const D = parts(dn(v.date));
@@ -2070,7 +2075,7 @@ async function importArchive(man, found) {
 }
 
 /* =================== settings =================== */
-const VERSION = '15'; // filled in by build.py with the number in sw.js
+const VERSION = '16'; // filled in by build.py with the number in sw.js
 let setAnim = null;
 const trial = () => !!(window.claude && window.claude.use); // the page is open inside Claude, not at its own address
 function openSettings() {
