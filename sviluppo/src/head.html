@@ -160,10 +160,10 @@ header.bar h1 { font-size: 18px; font-weight: 700; margin: 0 8px; flex: 1; min-w
 }
 /* computer: the month on the left, the events of the chosen day on the right */
 @media (min-width: 860px) and (min-height: 521px), (min-width: 860px) and (pointer: fine) {
-  body[data-view=month] #monthPane, body[data-view=cals] #monthPane, #monthPane.leaving { display: grid !important; grid-template-rows: auto auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr) max(250px, 40%); }
+  body[data-view=month] #monthPane, body[data-view=cals] #monthPane, #monthPane.leaving { display: grid !important; grid-template-rows: auto auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr) clamp(250px, 28%, 340px); }
   body.moving #monthPane { transition: grid-template-columns .29s var(--ease); }
   /* only when the day has events */
-  body[data-view] #monthPane.bare { grid-template-columns: minmax(0, 1fr) max(0px, 0%); }
+  body[data-view] #monthPane.bare { grid-template-columns: minmax(0, 1fr) clamp(0px, 0%, 0px); }
   #monthPane header { grid-column: 1 / 3; }
   #agenda { grid-column: 2; grid-row: 2 / 4; border-left: 1px solid var(--line); overflow: hidden; }
   #agenda > * { min-width: 250px; }
