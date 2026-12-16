@@ -1,0 +1,261 @@
+/* =================== small helpers =================== */
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem('cal.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('cal.' + k, JSON.stringify(v)); } catch {} },
+  del(k) { try { localStorage.removeItem('cal.' + k); } catch {} },
+};
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') e.className = v;
+    else if (k === 'value') e.value = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (v != null && v !== false) e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const k of kids.flat()) if (k != null) e.append(k);
+  return e;
+}
+const ICONS = {
+  dots: '<circle cx="12" cy="5" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="12" cy="19" r="1.2"/>',
+  refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>',
+  gear: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.8"/><circle cx="8" cy="17" r="2.8"/>',
+  side: '<path d="M4 6h16M4 12h16M4 18h10"/>', left: '<path d="m15 18-6-6 6-6"/>', right: '<path d="m9 6 6 6-6 6"/>', down: '<path d="m6 9 6 6 6-6"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>', check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  month: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/>',
+  bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 21h4"/>',
+  repeat: '<path d="M5 11V9.500A3.500 3.500 0 0 1 8.500 6H19M16 3l3 3-3 3"/><path d="M19 13v1.500a3.500 3.500 0 0 1-3.500 3.500H5M8 21l-3-3 3-3"/>',
+};
+function icon(name) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'i'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = ICONS[name]; return s; }
+$$('[data-i]').forEach(b => b.append(icon(b.dataset.i)));
+function toast(msg, err = false, action = null) {
+  const n = el('div', { class: 'toast' + (err ? ' err' : '') }, msg, action ? el('button', { onclick: () => { n.remove(); action.fn(); } }, action.label) : null);
+  $('#toasts').append(n);
+  setTimeout(() => n.remove(), action ? 6000 : err ? 5000 : 2600);
+}
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const collator = new Intl.Collator('it', { numeric: true, sensitivity: 'base' });
+const isHex = x => typeof x === 'string' && /^#[0-9a-f]{6}$/i.test(x);
+const hexRgb = h => { const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+const lum = rgb => { const f = c => { c /= 255; return c <= .03928 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; }; return .2126 * f(rgb[0]) + .7152 * f(rgb[1]) + .0722 * f(rgb[2]); };
+const onColor = hex => 1.05 / (lum(hexRgb(hex)) + .05) >= 3 ? '#ffffff' : '#000000';
+const tint = hex => `--c:${hex};--cf:${onColor(hex)}`;
+const COLORS = [['Azzurro', '#3584e4'], ['Verde', '#3a944a'], ['Arancione', '#ed5b00'], ['Viola', '#9141ac'], ['Rosso', '#e62d42'], ['Giallo', '#c88800'], ['Verde acqua', '#2190a4'], ['Rosa', '#d56199'], ['Ardesia', '#6f8396']];
+
+/* =================== the data =================== */
+// one file per calendar (calendari/<id>.json) and one for the settings; two devices' changes are joined event by event
+const cals = new Map(); // id → { id, name, color, hidden, muted, order, updated, events: Map, gone: {id: time} }
+const files = new Map(); // path → { path, text, sha, dirty, deleted }
+const SETTINGS = 'impostazioni.json';
+const calPath = id => `calendari/${id}.json`;
+const isCalFile = p => /^calendari\/[\w-]+\.json$/.test(p);
+const prefs = { accent: null, colors: [], updated: 0 };
+const calendars = () => [...cals.values()].sort((a, b) => a.order - b.order || collator.compare(a.name, b.name));
+const evList = c => [...c.events.values()];
+
+function calText(c) {
+  const evs = evList(c).sort((a, b) => a.id < b.id ? -1 : 1).map(e => JSON.stringify(e));
+  const { id, name, color, hidden, muted, order, updated } = c;
+  return JSON.stringify({ id, name, color, hidden, muted, order, updated, gone: c.gone }).slice(0, -1) + ',"events":[' + (evs.length ? '\n' + evs.join(',\n') + '\n' : '') + ']}\n';
+}
+function parseCal(text, path) {
+  const d = JSON.parse(text), id = path.slice(10, -5), c = { id, name: String(d.name || 'Calendario'), color: isHex(d.color) ? d.color : '#3584e4', hidden: !!d.hidden, muted: !!d.muted, order: Number(d.order) || 0, updated: Number(d.updated) || 0, events: new Map(), gone: {} };
+  for (const e of d.events || []) { const x = cleanEvent(e); if (x) c.events.set(x.id, x); }
+  for (const [k, v] of Object.entries(d.gone || {})) if (Number(v) > Date.now() - 400 * DAY) c.gone[k] = Number(v);
+  return c;
+}
+function mergeCal(a, b) { // the most recent change wins, separately for the calendar and for each of its events
+  const m = { ...(b.updated > a.updated ? b : a), events: new Map(), gone: { ...a.gone } };
+  for (const [k, v] of Object.entries(b.gone)) m.gone[k] = Math.max(v, m.gone[k] || 0);
+  for (const src of [a, b]) for (const e of src.events.values()) { const old = m.events.get(e.id); if (!old || e.u > old.u) m.events.set(e.id, e); }
+  for (const [k, v] of Object.entries(m.gone)) { const e = m.events.get(k); if (e && e.u > v) delete m.gone[k]; else m.events.delete(k); }
+  return m;
+}
+const store = {
+  db: null,
+  open() {
+    return new Promise(res => {
+      let r; try { r = indexedDB.open('calendario', 1); } catch { return res(false); }
+      r.onupgradeneeded = () => r.result.createObjectStore('files', { keyPath: 'path' });
+      r.onsuccess = () => { this.db = r.result; res(true); };
+      r.onerror = () => res(false);
+    });
+  },
+  run(mode, fn) {
+    return new Promise((res, rej) => {
+      if (!this.db) return res(null);
+      try { const tx = this.db.transaction('files', mode), q = fn(tx.objectStore('files')); tx.oncomplete = () => res(q && q.result); tx.onerror = tx.onabort = () => rej(tx.error); } catch (e) { rej(e); }
+    });
+  },
+  all() { return this.run('readonly', s => s.getAll()); },
+  put(r) { return this.run('readwrite', s => s.put({ ...r })); },
+  del(p) { return this.run('readwrite', s => s.delete(p)); },
+};
+const tabs = 'BroadcastChannel' in window ? new BroadcastChannel('calendario') : null; // the same app open twice in this browser
+const saved = p => p.then(() => {}, e => { console.error(e); toast('Non riesco a salvare su questo dispositivo: lo spazio potrebbe essere esaurito', true); });
+async function persist(r) { await saved(store.put(r)); if (tabs) tabs.postMessage(r.path); }
+function dropFile(path) { files.delete(path); saved(store.del(path)).then(() => tabs && tabs.postMessage(path)); }
+function writeFile(path, text) {
+  const r = files.get(path) || { path, sha: null };
+  Object.assign(r, { text, dirty: true, deleted: false });
+  files.set(path, r); persist(r); scheduleSync(1500);
+}
+function saveCal(c) { cals.set(c.id, c); writeFile(calPath(c.id), calText(c)); dataChanged(); }
+function saveMeta(c, change) { Object.assign(c, change, { updated: Date.now() }); saveCal(c); }
+function removeCal(c) {
+  cals.delete(c.id);
+  const r = files.get(calPath(c.id));
+  if (r && r.sha) { Object.assign(r, { deleted: true, dirty: true }); persist(r); scheduleSync(1500); } else dropFile(calPath(c.id));
+  dataChanged();
+}
+function savePrefs(change) { Object.assign(prefs, change, { updated: Date.now() }); writeFile(SETTINGS, JSON.stringify(prefs, null, 1) + '\n'); applyAccent(); }
+function load(path, text) { // a file that arrived → what the app shows
+  try {
+    if (path === SETTINGS) { const d = JSON.parse(text); prefs.accent = isHex(d.accent) ? d.accent : null; prefs.colors = (Array.isArray(d.colors) ? d.colors : []).filter(isHex).slice(-20); prefs.updated = Number(d.updated) || 0; applyAccent(); }
+    else cals.set(path.slice(10, -5), parseCal(text, path));
+  } catch (e) { console.error(path, e); }
+}
+function newCal(name, color, extra = {}) {
+  const used = new Set(calendars().map(c => c.color));
+  return { id: uid(), name, color: color || (COLORS.find(([, h]) => !used.has(h)) || COLORS[cals.size % COLORS.length])[1], hidden: false, muted: false, order: Math.max(0, ...calendars().map(c => c.order)) + 1, updated: Date.now(), events: new Map(), gone: {}, ...extra };
+}
+/* ---------- changes to events, with a way back ---------- */
+let journal = null;
+function putEvents(c, list) {
+  for (const e of list) { if (journal) journal.push([c.id, e.id, c.events.get(e.id)]); c.events.set(e.id, { ...e, u: Date.now() }); delete c.gone[e.id]; }
+  saveCal(c);
+}
+function dropEvent(c, id) {
+  if (journal) journal.push([c.id, id, c.events.get(id)]);
+  c.events.delete(id); c.gone[id] = Date.now(); saveCal(c);
+}
+function withUndo(msg, fn) {
+  const j = journal = []; try { fn(); } finally { journal = null; }
+  toast(msg, false, { label: 'Annulla', fn: () => { for (const [cid, id, old] of j.reverse()) { const c = cals.get(cid); if (!c) continue; if (old) putEvents(c, [old]); else dropEvent(c, id); } refresh(); } });
+}
+
+/* =================== GitHub and Dropbox =================== */
+const cfg = { repo: LS.get('repo', ''), token: LS.get('token', ''), dbx: LS.get('dbx', null), branch: null };
+const isGH = () => !!(cfg.repo && cfg.token), isDbx = () => !!(cfg.dbx && cfg.dbx.refresh), synced = () => isGH() || isDbx();
+class ApiError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+const b64enc = str => { const b = new TextEncoder().encode(str); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); };
+const b64dec = s => new TextDecoder().decode(Uint8Array.from(atob((s || '').replace(/\s/g, '')), c => c.charCodeAt(0)));
+const gh = {
+  async req(method, path, body) {
+    let res;
+    try {
+      res = await fetch('https://api.github.com/repos/' + cfg.repo + path, { method, cache: 'no-store', body: body ? JSON.stringify(body) : undefined,
+        headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + cfg.token, 'X-GitHub-Api-Version': '2022-11-28', ...(body ? { 'Content-Type': 'application/json' } : {}) } });
+    } catch { throw new ApiError(0, ''); }
+    const d = await res.json().catch(() => null);
+    if (!res.ok) throw new ApiError(res.status, (d && d.message) || String(res.status));
+    return d;
+  },
+  async list() {
+    if (!cfg.branch) { const i = await this.req('GET', ''); cfg.branch = i.default_branch || 'main'; LS.set('private', !!i.private); }
+    let tree; try { tree = (await this.req('GET', `/git/trees/${encodeURIComponent(cfg.branch)}?recursive=1`)).tree || []; } catch (e) { if (e.status === 409 || e.status === 404) tree = []; else throw e; }
+    return new Map(tree.filter(e => e.type === 'blob').map(e => [e.path, e.sha]));
+  },
+  async read(path, ver) { return b64dec((await this.req('GET', '/git/blobs/' + ver)).content); },
+  async write(path, text, ver) { return (await this.req('PUT', '/contents/' + path, { message: (ver ? 'Aggiorna ' : 'Crea ') + path, content: b64enc(text), ...(ver ? { sha: ver } : {}) })).content.sha; },
+  remove(path, ver) { return this.req('DELETE', '/contents/' + path, { message: 'Elimina ' + path, sha: ver }); },
+};
+const DBX_KEY = ''; // the "App key" of the app registered on dropbox.com/developers; empty = no Dropbox button
+const b64url = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const asciiJSON = v => JSON.stringify(v).replace(/[\u007f-￿]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+const dbx = {
+  access: null, exp: 0,
+  async token() {
+    if (this.access && Date.now() < this.exp - 60000) return this.access;
+    let res; try { res = await fetch('https://api.dropboxapi.com/oauth2/token', { method: 'POST', cache: 'no-store', body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: cfg.dbx.refresh, client_id: DBX_KEY }) }); } catch { throw new ApiError(0, ''); }
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok || !d.access_token) throw new ApiError(res.status >= 500 ? res.status : 401, d.error_description || String(res.status));
+    this.access = d.access_token; this.exp = Date.now() + (d.expires_in || 14400) * 1000;
+    return this.access;
+  },
+  async call(kind, ep, arg, body, retry = true) {
+    const headers = { Authorization: 'Bearer ' + await this.token() }; let payload;
+    if (kind === 'rpc') { if (arg !== undefined) { headers['Content-Type'] = 'application/json'; payload = JSON.stringify(arg); } }
+    else { headers['Dropbox-API-Arg'] = asciiJSON(arg); if (body != null) { headers['Content-Type'] = 'application/octet-stream'; payload = body; } }
+    let res; try { res = await fetch(`https://${kind === 'rpc' ? 'api' : 'content'}.dropboxapi.com/2/${ep}`, { method: 'POST', headers, body: payload, cache: 'no-store' }); } catch { throw new ApiError(0, ''); }
+    if (res.status === 401 && retry) { this.access = null; return this.call(kind, ep, arg, body, false); }
+    if (!res.ok) { const d = await res.json().catch(() => null), s = (d && d.error_summary) || String(res.status); throw new ApiError(res.status === 409 ? (/not_found/.test(s) ? 404 : 409) : res.status, s); }
+    return kind === 'down' ? res.text() : res.json();
+  },
+  async list() {
+    const out = new Map(); let d;
+    try { d = await this.call('rpc', 'files/list_folder', { path: '', recursive: true, limit: 2000 }); } catch (e) { if (e.status === 404) return out; throw e; }
+    for (;;) { for (const e of d.entries) if (e['.tag'] === 'file') out.set(e.path_display.replace(/^\//, ''), e.rev); if (!d.has_more) return out; d = await this.call('rpc', 'files/list_folder/continue', { cursor: d.cursor }); }
+  },
+  read(path, ver) { return this.call('down', 'files/download', { path: 'rev:' + ver }); },
+  async write(path, text, ver) { return (await this.call('up', 'files/upload', { path: '/' + path, mode: ver ? { '.tag': 'update', update: ver } : 'add', autorename: false, mute: true, strict_conflict: true }, text)).rev; },
+  remove(path, ver) { return this.call('rpc', 'files/delete_v2', { path: '/' + path, ...(ver ? { parent_rev: ver } : {}) }); },
+};
+function errText(e) {
+  if (!(e instanceof ApiError)) return String((e && e.message) || e);
+  const who = isDbx() ? 'Dropbox' : 'GitHub';
+  if (e.status === 0) return 'Nessuna connessione a ' + who;
+  if (e.status === 401) return isDbx() ? "L'accesso a Dropbox non è più valido: collegalo di nuovo" : 'Il token non è valido o è scaduto';
+  if (e.status === 403) return 'Accesso negato: controlla i permessi del token';
+  if (e.status === 404) return 'Repository non trovato: controlla il nome e i permessi del token';
+  return who + ': ' + e.message;
+}
+const net = { online: true, running: false, again: false, lastErr: null };
+let syncTimer = null;
+const pending = () => [...files.values()].filter(r => r.dirty).length;
+function scheduleSync(ms) { clearTimeout(syncTimer); if (synced()) syncTimer = setTimeout(syncNow, ms); }
+async function syncNow() {
+  clearTimeout(syncTimer);
+  if (!synced()) return;
+  if (net.running) { net.again = true; return; }
+  net.running = true; showNet();
+  try {
+    let k = 0; do { net.again = false; await syncOnce(); } while (net.again && ++k < 4);
+    net.online = true; net.lastErr = null;
+  } catch (e) {
+    net.online = !(e instanceof ApiError && e.status === 0);
+    if (net.online) { const m = errText(e); if (m !== net.lastErr) { net.lastErr = m; console.error(e); toast(m, true); } }
+  } finally {
+    net.running = false; const soon = net.again; net.again = false; showNet();
+    scheduleSync(soon ? 1000 : net.online ? (pending() ? 5000 : 60000) : 20000);
+  }
+}
+async function syncOnce() {
+  const api = isDbx() ? dbx : gh, remote = new Map([...await api.list()].filter(([p]) => isCalFile(p) || p === SETTINGS));
+  let changed = false;
+  for (const [path, sha] of remote) {
+    if ((files.get(path) || {}).sha === sha) continue;
+    const theirs = await api.read(path, sha), r = files.get(path); // read again: it may have changed while downloading
+    if (!r || !r.dirty || r.deleted) { const n = { path, text: theirs, sha, dirty: false, deleted: false }; files.set(path, n); load(path, theirs); persist(n); changed = true; continue; }
+    if (path === SETTINGS) { let o = {}; try { o = JSON.parse(theirs); } catch {} if ((o.updated || 0) > prefs.updated) { r.text = theirs; r.dirty = false; load(path, theirs); } }
+    else {
+      let other = null; try { other = parseCal(theirs, path); } catch {}
+      if (other) { const m = mergeCal(cals.get(path.slice(10, -5)), other); cals.set(m.id, m); r.text = calText(m); r.dirty = r.text !== theirs; }
+    }
+    r.sha = sha; persist(r); changed = true;
+  }
+  for (const r of [...files.values()]) {
+    if (remote.has(r.path) || !r.sha) continue;
+    if (r.deleted || !r.dirty) { dropFile(r.path); if (isCalFile(r.path)) cals.delete(r.path.slice(10, -5)); changed = true; } // deleted on another device
+    else r.sha = null; // deleted there but changed here: it goes back
+  }
+  if (changed) { dataChanged(); refresh(); }
+  for (const r of [...files.values()].filter(x => x.dirty).sort((a, b) => a.deleted - b.deleted)) {
+    try {
+      if (r.deleted) { if (r.sha) await api.remove(r.path, r.sha); if (r.deleted) dropFile(r.path); continue; }
+      const text = r.text; r.sha = await api.write(r.path, text, r.sha); if (r.text === text) r.dirty = false; persist(r);
+    } catch (e) {
+      if (e.status === 409 || e.status === 422) { net.again = true; continue; }
+      if (e.status === 404 && r.deleted) { dropFile(r.path); continue; }
+      throw e;
+    }
+  }
+}
+// the files of this device go to a service that has just been connected (or stay here after disconnecting)
+function detachFiles() { cfg.branch = null; net.lastErr = null; net.online = true; for (const r of [...files.values()]) { if (r.deleted) dropFile(r.path); else { r.sha = null; r.dirty = true; persist(r); } } }
+if (tabs) tabs.onmessage = async e => {
+  const r = ((await store.all().catch(() => null)) || []).find(x => x.path === e.data);
+  if (r) { files.set(r.path, r); if (!r.deleted) load(r.path, r.text); else cals.delete(r.path.slice(10, -5)); } else { files.delete(e.data); if (isCalFile(e.data)) cals.delete(e.data.slice(10, -5)); }
+  dataChanged(); refresh();
+};

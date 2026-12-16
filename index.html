@@ -1,0 +1,1889 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222226" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Calendario">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Calendario</title>
+<meta name="claude:search" content="App calendario personale con vista del mese, elenco degli eventi del giorno, più calendari colorati, ripetizioni avanzate e avvisi. Importa ed esporta file .ics, .csv e .zip. Simile a Google Calendar, ma con la sola vista mensile.">
+<style>
+:root {
+  --bg: #fafafa; --card: #ffffff; --fg: #1e1e22; --dim: #6b6b73; --line: #e2e2e6;
+  --accent: #3584e4; --accent-fg: #ffffff; --hover: rgba(0,0,0,.05); --sel: rgba(53,132,228,.12);
+  --danger: #e01b24; --warn-bg: #fdf3d0; --warn-fg: #6b5000; --shadow: 0 8px 28px rgba(0,0,0,.18); --off: #f1f1f3;
+  --side: 270px; --ease: cubic-bezier(.32,.45,.25,1);
+  --safe-top: env(safe-area-inset-top, 0px); --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme=light]) {
+    --bg: #222226; --card: #2e2e33; --fg: #f2f2f4; --dim: #a0a0a8; --line: #3d3d44;
+    --accent: #78aeed; --accent-fg: #102030; --hover: rgba(255,255,255,.06); --sel: rgba(120,174,237,.16);
+    --danger: #ff7b63; --warn-bg: #4a3d10; --warn-fg: #f7e3a0; --shadow: 0 8px 28px rgba(0,0,0,.5); --off: #1d1d20;
+  }
+}
+:root[data-theme=dark] {
+  --bg: #222226; --card: #2e2e33; --fg: #f2f2f4; --dim: #a0a0a8; --line: #3d3d44;
+  --accent: #78aeed; --accent-fg: #102030; --hover: rgba(255,255,255,.06); --sel: rgba(120,174,237,.16);
+  --danger: #ff7b63; --warn-bg: #4a3d10; --warn-fg: #f7e3a0; --shadow: 0 8px 28px rgba(0,0,0,.5); --off: #1d1d20; color-scheme: dark;
+}
+:root[data-theme=light] { color-scheme: light; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; }
+body {
+  font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Cantarell", "Inter", "Segoe UI", system-ui, sans-serif;
+  background: var(--bg); color: var(--fg); overflow: hidden; -webkit-text-size-adjust: 100%;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+a { color: var(--accent); }
+.hidden { display: none !important; }
+svg.i { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; display: block; flex: none; }
+
+/* ---------- layout ---------- */
+#app { position: fixed; inset: 0; display: flex; overflow: hidden; }
+.pane { display: none; flex-direction: column; flex: 1; min-width: 0; height: 100%; background: var(--bg); color: var(--fg); position: relative; }
+/* phone: one screen at a time — calendars → month → day → event */
+body[data-view=cals] #sidebar, body[data-view=month] #monthPane, body[data-view=list] #listPane, body[data-view=day] #dayPane, body[data-view=event] #eventPane { display: flex; }
+.pane.leaving { display: flex !important; position: absolute; inset: 0; pointer-events: none; }
+.pane.over { z-index: 3; box-shadow: 0 0 28px rgba(0,0,0,.22); }
+@media (min-width: 860px) {
+  #sidebar { flex: 0 0 var(--side); display: flex !important; border-right: 1px solid var(--line); position: relative; z-index: 4; }
+  body[data-view=cals] #monthPane { display: flex; }
+  .pane.leaving { left: var(--side); }
+  .phone-only { display: none !important; }
+}
+@media (max-width: 859px) { .desk-only { display: none !important; } }
+header.bar {
+  display: flex; align-items: center; gap: 4px; flex: none; border-bottom: 1px solid var(--line);
+  padding: calc(var(--safe-top) + 8px) 8px 8px; min-height: calc(var(--safe-top) + 56px);
+}
+header.bar h1 { font-size: 18px; font-weight: 700; margin: 0 8px; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.icon-btn { width: 44px; height: 44px; border: 0; border-radius: 10px; background: transparent; display: inline-flex; align-items: center; justify-content: center; flex: none; padding: 0; }
+.icon-btn:active { background: var(--sel); }
+.icon-btn.spin svg { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.pill-btn { border: 0; border-radius: 999px; padding: 8px 16px; background: var(--accent); color: var(--accent-fg); font-weight: 600; flex: none; }
+.pill-btn.flat { background: var(--hover); color: var(--fg); }
+.pill-btn:disabled { opacity: .4; cursor: default; }
+@media (hover: hover) { .icon-btn:hover, .row:hover, .ev:hover { background: var(--hover); } }
+.net { font-size: 12px; color: var(--dim); background: var(--hover); border-radius: 999px; padding: 3px 10px; white-space: nowrap; flex: none; }
+.net::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #e5a50a; margin-right: 6px; vertical-align: 1px; }
+.fab {
+  position: absolute; right: 18px; bottom: calc(var(--safe-bottom) + 18px); width: 58px; height: 58px; z-index: 2;
+  border-radius: 18px; border: 0; background: var(--accent); color: var(--accent-fg); box-shadow: var(--shadow); display: flex; align-items: center; justify-content: center;
+}
+.fab svg { width: 26px; height: 26px; }
+
+/* ---------- calendars ---------- */
+#calList { flex: 1; overflow-y: auto; padding: 8px 8px calc(var(--safe-bottom) + 24px); }
+.row { display: flex; align-items: center; width: 100%; border-radius: 10px; min-height: 50px; }
+.row.on { background: var(--sel); }
+.row .name { flex: 1; min-width: 0; align-self: stretch; border: 0; background: none; text-align: left; padding: 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 12px; }
+.row .name span { overflow: hidden; text-overflow: ellipsis; }
+.row.on .name { font-weight: 650; }
+.row.plain .name { padding: 0 12px; }
+.row.plain svg { color: var(--dim); width: 20px; height: 20px; }
+.row .tick, .row .bell { width: 46px; height: 46px; border: 0; background: none; display: flex; align-items: center; justify-content: center; flex: none; padding: 0; border-radius: 10px; }
+.row .bell svg { width: 20px; height: 20px; color: var(--accent); }
+.row .bell[aria-pressed=false] svg { color: var(--dim); opacity: .6; }
+.box { width: 22px; height: 22px; border-radius: 7px; border: 2px solid var(--c); display: flex; align-items: center; justify-content: center; }
+.box svg { width: 15px; height: 15px; stroke-width: 3.2; opacity: 0; color: var(--cf); }
+[aria-checked=true] > .box { background: var(--c); }
+[aria-checked=true] > .box svg { opacity: 1; }
+.row.off .name { color: var(--dim); }
+.sep { height: 1px; background: var(--line); margin: 6px 12px; }
+.cap { color: var(--dim); font-size: 13px; font-weight: 600; padding: 10px 12px 4px; }
+@media (min-width: 860px) {
+  #sidebar .row { font-size: 14px; min-height: 40px; }
+  #sidebar .row .tick, #sidebar .row .bell { width: 38px; height: 40px; }
+  #sidebar .box { width: 19px; height: 19px; border-radius: 6px; } #sidebar .box svg { width: 13px; height: 13px; }
+  #sidebar .bell svg, #sidebar .row.plain svg { width: 18px; height: 18px; }
+  #sidebar header.bar h1 { font-size: 16px; }
+  .row, .icon-btn, .ev, .menu button, .pill-btn, .cell { transition: background-color .2s ease, color .2s ease; }
+}
+
+/* ---------- month ---------- */
+#monthTitle { border: 0; background: none; font-size: 19px; font-weight: 700; padding: 8px; border-radius: 10px; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+#monthTitle svg { width: 16px; height: 16px; color: var(--dim); }
+.grow { flex: 1; }
+.wdays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); flex: none; border-bottom: 1px solid var(--line); }
+.wdays span { text-align: center; font-size: 12.5px; font-weight: 600; color: var(--dim); padding: 6px 0; }
+#months { flex: 1; position: relative; overflow: hidden; touch-action: pan-y; min-height: 0; }
+.month { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); background: var(--bg); padding-bottom: var(--safe-bottom); }
+.cell { border: 0; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); background: transparent; text-align: left; padding: 4px; min-width: 0; overflow: hidden; display: flex; flex-direction: column; gap: 2px; align-items: stretch; justify-content: flex-start; }
+.cell:nth-child(7n) { border-right: 0; }
+.cell.out { background: var(--off); }
+.cell.out .num, .cell.out .chips, .cell.out .dots { opacity: .5; }
+@media (hover: hover) { .cell:hover { background: var(--hover); } }
+.cell:active { background: var(--sel); }
+.cell:focus-visible { outline-offset: -2px; }
+.num { font-size: 13px; font-weight: 600; width: 26px; height: 26px; line-height: 26px; border-radius: 50%; text-align: center; flex: none; font-variant-numeric: tabular-nums; }
+.cell.sun .num { color: var(--danger); }
+.cell.today .num { background: var(--accent); color: var(--accent-fg); }
+.cell.goal { box-shadow: inset 0 0 0 2px var(--accent); }
+.chips { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.chip { font-size: 12px; line-height: 19px; height: 19px; border-radius: 5px; padding: 0 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: color-mix(in srgb, var(--c) 20%, transparent); flex: none; }
+.chip.full { background: var(--c); color: var(--cf); }
+.chip b { font-weight: 600; font-variant-numeric: tabular-nums; margin-right: 4px; }
+.more { font-size: 12px; line-height: 17px; color: var(--dim); padding: 0 5px; font-weight: 600; }
+.dots { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; padding-top: 3px; }
+.dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+@media (max-width: 859px) { .cell { align-items: center; } .num { font-size: 16px; width: 32px; height: 32px; line-height: 32px; } }
+
+/* ---------- lists of events ---------- */
+.evs { flex: 1; overflow-y: auto; padding: 10px 12px calc(var(--safe-bottom) + 96px); position: relative; }
+.evs > * { max-width: 760px; margin-left: auto; margin-right: auto; }
+.ev { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; background: transparent; text-align: left; border-radius: 10px; padding: 9px 10px; min-height: 56px; }
+.ev::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--c); flex: none; }
+.ev .tx { flex: 1; min-width: 0; }
+.ev .tt { font-weight: 600; overflow-wrap: anywhere; }
+.ev .sb { color: var(--dim); font-size: 13.5px; overflow-wrap: anywhere; }
+.ev .ic { display: flex; gap: 6px; color: var(--dim); }
+.ev .ic svg { width: 16px; height: 16px; }
+.ev .nb { opacity: .6; } .ev .nb.on { color: var(--accent); opacity: 1; }
+.ev.past { opacity: .6; }
+.evs h2 { font-size: 14px; color: var(--dim); font-weight: 650; padding: 14px 10px 4px; margin-top: 0; margin-bottom: 0; }
+.now { display: flex; align-items: center; gap: 10px; color: var(--accent); font-size: 13px; font-weight: 650; padding: 12px 10px 4px; }
+.now::after { content: ""; flex: 1; height: 2px; background: var(--accent); border-radius: 2px; }
+.empty { color: var(--dim); text-align: center; padding: 48px 24px; }
+
+/* ---------- event and settings ---------- */
+.body { flex: 1; overflow-y: auto; padding: 16px 16px calc(var(--safe-bottom) + 48px); }
+.form { max-width: 560px; margin: 0 auto; }
+.group { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px 16px; margin: 0 0 16px; }
+.group h3 { font-size: 15px; margin: 0 0 6px; }
+.lb { display: block; font-size: 14px; font-weight: 600; margin: 14px 0 6px; }
+.lb:first-child { margin-top: 0; }
+.lb > input { margin-top: 6px; font-weight: 400; }
+input[type=text], input[type=password], input[type=number], input[type=date], input[type=time], select, textarea {
+  width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--bg); font-size: 16px; min-height: 46px; margin: 0;
+}
+input[type=date], input[type=time] { -webkit-appearance: none; appearance: none; display: block; text-align: left; }
+input::-webkit-date-and-time-value { text-align: left; }
+select { appearance: none; -webkit-appearance: none; padding-right: 34px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 10px center; background-size: 18px; text-overflow: ellipsis; }
+textarea { resize: none; display: block; line-height: 1.45; min-height: 92px; overflow: hidden; }
+#evTitle { font-size: 19px; font-weight: 600; }
+.cols { display: flex; gap: 10px; align-items: center; }
+.cols > * { flex: 1; min-width: 0; }
+.cols > .fix { flex: none; }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: var(--hover); border-radius: 10px; padding: 3px; gap: 3px; }
+.seg button { border: 0; border-radius: 8px; background: transparent; padding: 8px 6px; font-size: 15px; font-weight: 600; color: var(--dim); min-height: 40px; }
+.seg button[aria-pressed=true] { background: var(--card); color: var(--fg); box-shadow: 0 1px 3px rgba(0,0,0,.16); }
+.colsel { position: relative; }
+.colsel::before { content: ""; position: absolute; left: 13px; top: 50%; width: 14px; height: 14px; margin-top: -7px; border-radius: 50%; background: var(--c); pointer-events: none; }
+.colsel select { padding-left: 38px; }
+.wdpick { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
+.wdpick button { border: 1px solid var(--line); background: var(--bg); border-radius: 10px; min-height: 42px; font-size: 14px; font-weight: 600; padding: 0; }
+.wdpick button[aria-pressed=true] { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+.hint { color: var(--dim); font-size: 13.5px; margin: 8px 0 0; }
+.switch { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; background: none; padding: 0; text-align: left; font-weight: 600; font-size: 15px; min-height: 34px; }
+.switch span { flex: 1; }
+.switch i { width: 46px; height: 28px; border-radius: 99px; background: var(--line); position: relative; flex: none; transition: background .2s; }
+.switch i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: transform .2s var(--ease); }
+.switch[aria-checked=true] i { background: var(--accent); }
+.switch[aria-checked=true] i::after { transform: translateX(18px); }
+.alert { margin-top: 10px; }
+.alert .cols { gap: 8px; }
+.alert input { flex: 0 0 68px; }
+.alert .when, .when { color: var(--dim); font-size: 13.5px; margin: 4px 2px 0; }
+.when.gone { text-decoration: line-through; }
+.add { width: 100%; border: 1px dashed var(--line); background: transparent; border-radius: 10px; min-height: 46px; margin-top: 12px; color: var(--dim); font-weight: 600; font-size: 15px; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.add svg { width: 18px; height: 18px; }
+.del { width: 100%; border: 0; background: var(--card); border: 1px solid var(--line); color: var(--danger); border-radius: 12px; min-height: 48px; font-weight: 600; }
+.warn { background: var(--warn-bg); color: var(--warn-fg); border-radius: 10px; padding: 10px 12px; font-size: 14px; margin-top: 12px; }
+.row-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+.row-btns button { border: 0; border-radius: 10px; padding: 11px 18px; font-weight: 600; background: var(--hover); }
+.row-btns button.primary { background: var(--accent); color: var(--accent-fg); }
+.row-btns button.danger { color: var(--danger); }
+.state { font-size: 15px; font-weight: 600; margin: 2px 0 4px; display: flex; align-items: center; gap: 8px; }
+.state::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); flex: none; }
+.state.local::before { background: var(--dim); }
+details { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
+summary { cursor: pointer; font-weight: 600; font-size: 15px; padding: 4px 0; }
+details ol { padding-left: 1.3em; margin: 8px 0; font-size: 14px; }
+details li { margin: 4px 0; }
+#settingsPane { position: fixed; inset: 0; z-index: 40; background: var(--bg); display: flex; flex-direction: column; }
+#settingsPane.closing-pane { pointer-events: none; }
+.swatches { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+@media (max-width: 500px) { .swatches { grid-template-columns: repeat(5, minmax(0, 1fr)); max-width: 300px; } }
+.dialog .swatches { grid-template-columns: repeat(6, minmax(0, 1fr)); max-width: none; }
+.sw { aspect-ratio: 1; width: 100%; border-radius: 50%; border: 2px solid var(--line); position: relative; padding: 0; font-size: 12px; font-weight: 700; color: #fff; }
+.sw.on { border-color: var(--card); box-shadow: 0 0 0 3px var(--accent); }
+.swwrap { position: relative; }
+.swwrap .x { position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; border-radius: 50%; border: 0; padding: 0; background: var(--card); box-shadow: 0 1px 4px rgba(0,0,0,.3); font-size: 14px; line-height: 22px; }
+.custom { display: flex; align-items: center; gap: 12px; margin-top: 14px; font-size: 15px; }
+.custom input { width: 52px; height: 42px; border: 1px solid var(--line); border-radius: 10px; padding: 2px; background: var(--bg); }
+
+/* ---------- dialogs, menus, toasts ---------- */
+.scrim { position: fixed; inset: 0; background: rgba(0,0,0,.38); z-index: 50; display: flex; align-items: center; justify-content: center; padding: 16px; animation: fadeIn .16s ease-out; }
+.dialog { background: var(--card); color: var(--fg); border-radius: 16px; box-shadow: var(--shadow); width: min(440px, 100%); max-height: calc(100% - 32px); overflow-y: auto; padding: 20px; animation: dlgIn .19s var(--ease); }
+.dialog h2 { margin: 0 0 8px; font-size: 19px; overflow-wrap: anywhere; }
+.dialog p { margin: 6px 0; color: var(--dim); }
+.btns { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 20px; }
+.btns button { border: 0; border-radius: 10px; padding: 10px 16px; background: var(--hover); font-weight: 600; min-height: 44px; }
+.btns button.primary { background: var(--accent); color: var(--accent-fg); }
+.btns button.danger { background: var(--danger); color: #fff; }
+.btns.stack { flex-direction: column; align-items: stretch; }
+.mgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 14px 0; }
+.mgrid button { border: 0; border-radius: 10px; background: var(--hover); min-height: 46px; font-size: 15px; }
+.mgrid button.on { background: var(--accent); color: var(--accent-fg); font-weight: 650; }
+.mgrid button.cur:not(.on) { box-shadow: inset 0 0 0 2px var(--accent); }
+.yr input { text-align: center; font-weight: 700; font-size: 18px; }
+@keyframes menuIn { from { opacity: 0; transform: scale(.92); } }
+@keyframes fadeIn { from { opacity: 0; } }
+@keyframes dlgIn { from { opacity: 0; transform: translateY(8px) scale(.96); } }
+.menu { position: fixed; z-index: 60; background: var(--card); border-radius: 12px; box-shadow: var(--shadow); min-width: 230px; padding: 6px; border: 1px solid var(--line); animation: menuIn .14s var(--ease); }
+.menu button { display: block; width: 100%; text-align: left; border: 0; background: transparent; padding: 11px 14px; border-radius: 8px; }
+.menu button:hover { background: var(--hover); }
+.menu button.danger { color: var(--danger); }
+.menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+.scrim.closing { opacity: 0; transition: opacity .13s ease-in; pointer-events: none; }
+.scrim.closing > * { transform: scale(.97); transition: transform .13s ease-in; }
+@media (min-width: 860px) { .menu { min-width: 200px; padding: 5px; border-radius: 10px; } .menu button { font-size: 14px; padding: 7px 12px; border-radius: 6px; } }
+@media (max-width: 859px) { .menu { animation-duration: .24s; } .scrim { animation-duration: .27s; } .dialog { animation-duration: .32s; } .scrim.closing, .scrim.closing > * { transition-duration: .14s; } }
+#toasts { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--safe-bottom) + 90px); z-index: 70; display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; width: calc(100% - 32px); }
+.toast { background: #303036; color: #fff; padding: 10px 16px; border-radius: 10px; box-shadow: var(--shadow); max-width: 480px; text-align: center; }
+.toast.err { background: #c01c28; }
+.toast button { pointer-events: auto; border: 0; background: none; color: #8fc1ff; font-weight: 700; padding: 4px 4px 4px 14px; margin: -4px 0; }
+#banners { position: fixed; top: calc(var(--safe-top) + 10px); right: 10px; left: 10px; z-index: 80; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; pointer-events: none; }
+.banner { pointer-events: auto; width: min(400px, 100%); background: var(--card); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); display: flex; align-items: center; animation: dlgIn .3s var(--ease); }
+.banner .go { flex: 1; min-width: 0; border: 0; background: none; text-align: left; padding: 12px 4px 12px 16px; }
+.banner b { display: block; overflow-wrap: anywhere; } .banner small { color: var(--dim); font-size: 14px; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body data-view="month">
+<div id="app">
+  <section id="sidebar" class="pane">
+    <header class="bar">
+      <h1>Calendari</h1>
+      <span class="net hidden"></span>
+      <button class="icon-btn" id="libBtn" data-i="dots" aria-label="Importa ed esporta" title="Importa ed esporta"></button>
+      <button class="icon-btn hidden" id="syncBtn" data-i="refresh" aria-label="Aggiorna" title="Aggiorna"></button>
+      <button class="icon-btn" id="setBtn" data-i="gear" aria-label="Impostazioni" title="Impostazioni"></button>
+    </header>
+    <nav id="calList"></nav>
+  </section>
+  <section id="monthPane" class="pane">
+    <header class="bar">
+      <button class="icon-btn phone-only" id="toCals" data-i="side" aria-label="Calendari"></button>
+      <button id="monthTitle" aria-label="Vai a una data" title="Vai a una data"></button>
+      <span class="grow"></span>
+      <span class="net hidden phone-only"></span>
+      <button class="pill-btn flat" id="todayBtn">Oggi</button>
+      <button class="icon-btn desk-only" id="prevM" data-i="left" aria-label="Mese precedente" title="Mese precedente"></button>
+      <button class="icon-btn desk-only" id="nextM" data-i="right" aria-label="Mese successivo" title="Mese successivo"></button>
+    </header>
+    <div class="wdays" id="wdays"></div>
+    <div id="months"></div>
+  </section>
+  <section id="listPane" class="pane">
+    <header class="bar">
+      <button class="icon-btn phone-only" data-back data-i="left" aria-label="Indietro"></button>
+      <h1 id="listTitle"></h1>
+      <button class="icon-btn" id="listMenu" data-i="dots" aria-label="Azioni sul calendario" title="Azioni sul calendario"></button>
+    </header>
+    <div class="evs" id="listBody"></div>
+    <button class="fab" id="listAdd" data-i="plus" aria-label="Nuovo evento" title="Nuovo evento"></button>
+  </section>
+  <section id="dayPane" class="pane">
+    <header class="bar">
+      <button class="icon-btn" data-back data-i="left" aria-label="Indietro"></button>
+      <h1 id="dayTitle"></h1>
+    </header>
+    <div class="evs" id="dayBody"></div>
+    <button class="fab" id="dayAdd" data-i="plus" aria-label="Nuovo evento" title="Nuovo evento"></button>
+  </section>
+  <section id="eventPane" class="pane">
+    <header class="bar">
+      <button class="icon-btn" data-back data-i="left" aria-label="Indietro"></button>
+      <h1 id="evHead"></h1>
+      <button class="pill-btn" id="evSave">Salva</button>
+    </header>
+    <div class="body" id="evBody"></div>
+  </section>
+</div>
+<section id="settingsPane" class="hidden">
+  <header class="bar">
+    <button class="icon-btn" id="setBack" data-i="left" aria-label="Indietro"></button>
+    <h1>Impostazioni</h1>
+  </header>
+  <div class="body"><div class="form" id="setBody"></div></div>
+</section>
+<div id="toasts" aria-live="polite"></div>
+<div id="banners" aria-live="assertive"></div>
+<input type="file" id="fileIn" multiple hidden>
+<script>
+'use strict';
+/* =================== dates =================== */
+// a day is the number of days since 1970-01-01, so there is no time zone or daylight saving in the sums
+const DAY = 864e5;
+const p2 = x => String(x).padStart(2, '0');
+const ymd = (y, m, d) => Math.round(Date.UTC(y, m - 1, d) / DAY); // m from 1; out-of-range values roll over
+const dn = iso => ymd(+iso.slice(0, 4), +iso.slice(5, 7), +iso.slice(8, 10));
+const parts = n => { const d = new Date(n * DAY); return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate() }; };
+const iso = n => { const x = parts(n); return `${String(x.y).padStart(4, '0')}-${p2(x.m)}-${p2(x.d)}`; };
+const wdOf = n => (((n + 3) % 7) + 7) % 7 + 1; // 1 Monday … 7 Sunday
+const dim = (y, m) => ymd(y, m + 1, 1) - ymd(y, m, 1);
+const today = () => { const d = new Date(); return ymd(d.getFullYear(), d.getMonth() + 1, d.getDate()); };
+const isIso = s => typeof s === 'string' && /^\d{4}-\d\d-\d\d$/.test(s) && iso(dn(s)) === s;
+const isTime = s => typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
+const MONTHS = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
+const WDAYS = ['', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato', 'domenica'];
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+const longDate = (n, year = true) => { const x = parts(n); return `${WDAYS[wdOf(n)]} ${x.d} ${MONTHS[x.m - 1]}${year ? ' ' + x.y : ''}`; };
+const medDate = n => { const x = parts(n); return `${x.d} ${MONTHS[x.m - 1]} ${x.y}`; };
+const joinAnd = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' e ' + a[a.length - 1];
+
+/* =================== repetition (RFC 5545 rules, on whole days) =================== */
+const WD = ['', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'];
+const ruleCache = new Map();
+function parseRule(str) {
+  let r = ruleCache.get(str);
+  if (r) return r;
+  const kv = {};
+  for (const p of str.split(';')) { const i = p.indexOf('='); if (i > 0) kv[p.slice(0, i).trim().toUpperCase()] = p.slice(i + 1).trim().toUpperCase(); }
+  const nums = s => s ? s.split(',').map(Number).filter(Number.isInteger) : null;
+  r = {
+    freq: kv.FREQ, n: Math.max(1, parseInt(kv.INTERVAL, 10) || 1), count: parseInt(kv.COUNT, 10) || null,
+    until: /^\d{8}/.test(kv.UNTIL || '') ? dn(`${kv.UNTIL.slice(0, 4)}-${kv.UNTIL.slice(4, 6)}-${kv.UNTIL.slice(6, 8)}`) : null,
+    byday: kv.BYDAY ? kv.BYDAY.split(',').map(x => { const m = x.match(/^([+-]?\d+)?(MO|TU|WE|TH|FR|SA|SU)$/); return m && { ord: +(m[1] || 0), wd: WD.indexOf(m[2]) }; }).filter(Boolean) : null,
+    bymonthday: nums(kv.BYMONTHDAY), bymonth: nums(kv.BYMONTH), bysetpos: nums(kv.BYSETPOS),
+    wkst: Math.max(1, WD.indexOf(kv.WKST || 'MO')),
+    ok: /^(DAILY|WEEKLY|MONTHLY|YEARLY)$/.test(kv.FREQ || '') && !['BYHOUR', 'BYMINUTE', 'BYSECOND', 'BYWEEKNO', 'BYYEARDAY'].some(k => kv[k] && kv[k].includes(',') || (k === 'BYWEEKNO' || k === 'BYYEARDAY') && kv[k]),
+  };
+  if (ruleCache.size > 5000) ruleCache.clear();
+  ruleCache.set(str, r);
+  return r;
+}
+// the days of one stretch (a month, or a whole year) that the rule picks
+function pick(first, len, r, defDay) {
+  const last = first + len - 1;
+  let out = [];
+  if (r.bymonthday) {
+    for (const d of r.bymonthday) { const x = d > 0 ? first + d - 1 : last + d + 1; if (x >= first && x <= last) out.push(x); }
+    if (r.byday) out = out.filter(x => r.byday.some(b => b.wd === wdOf(x)));
+  } else if (r.byday) {
+    for (const b of r.byday) {
+      const f = first + (b.wd - wdOf(first) + 7) % 7, l = last - (wdOf(last) - b.wd + 7) % 7;
+      if (b.ord > 0) { const x = f + (b.ord - 1) * 7; if (x <= last) out.push(x); }
+      else if (b.ord < 0) { const x = l + (b.ord + 1) * 7; if (x >= first) out.push(x); }
+      else for (let x = f; x <= last; x += 7) out.push(x);
+    }
+  } else if (defDay <= len) out.push(first + defDay - 1);
+  return [...new Set(out)].sort((a, b) => a - b);
+}
+const setpos = (list, pos) => pos ? [...new Set(pos.map(p => p > 0 ? list[p - 1] : list[list.length + p]).filter(x => x !== undefined))].sort((a, b) => a - b) : list;
+// the days between a and b (included) on which the event happens
+function expand(ev, a, b) {
+  const s = dn(ev.date);
+  if (!ev.rrule) return s >= a && s <= b ? [s] : [];
+  const r = parseRule(ev.rrule), out = [];
+  const ex = new Set((ev.ex || []).map(dn));
+  const from = Math.max(a, s), end = Math.min(b, r.until != null ? r.until : Infinity);
+  if (end < from) return out;
+  const add = x => { if (x >= from && x <= end && !ex.has(x)) out.push(x); };
+  const S = parts(s), F = parts(from);
+  const inMonth = m => !r.bymonth || r.bymonth.includes(m);
+  if (r.freq === 'DAILY') {
+    for (let x = s + Math.ceil((from - s) / r.n) * r.n; x <= end; x += r.n) {
+      const P = parts(x);
+      if (!inMonth(P.m) || (r.byday && !r.byday.some(d => d.wd === wdOf(x)))) continue;
+      if (r.bymonthday && !r.bymonthday.some(d => d === P.d || d === P.d - dim(P.y, P.m) - 1)) continue;
+      add(x);
+    }
+  } else if (r.freq === 'WEEKLY') {
+    const off = d => (d - r.wkst + 7) % 7;
+    const w0 = s - off(wdOf(s)), step = 7 * r.n;
+    const days = [...new Set((r.byday || [{ wd: wdOf(s) }]).map(d => off(d.wd)))].sort((x, y) => x - y);
+    for (let w = w0 + Math.max(0, Math.floor((from - w0) / step)) * step; w <= end; w += step)
+      for (const x of setpos(days, r.bysetpos)) if (inMonth(parts(w + x).m)) add(w + x);
+  } else if (r.freq === 'MONTHLY') {
+    const m0 = S.y * 12 + S.m - 1, mf = F.y * 12 + F.m - 1;
+    for (let m = m0 + Math.floor((mf - m0) / r.n) * r.n; ; m += r.n) {
+      const y = Math.floor(m / 12), mo = m % 12 + 1, first = ymd(y, mo, 1);
+      if (first > end) break;
+      if (inMonth(mo)) setpos(pick(first, dim(y, mo), r, S.d), r.bysetpos).forEach(add);
+    }
+  } else if (r.freq === 'YEARLY') {
+    for (let y = S.y + Math.floor((F.y - S.y) / r.n) * r.n; ymd(y, 1, 1) <= end; y += r.n) {
+      let set;
+      if (!r.bymonth && r.byday && !r.bymonthday) set = pick(ymd(y, 1, 1), ymd(y + 1, 1, 1) - ymd(y, 1, 1), r, 0);
+      else set = (r.bymonth || (r.bymonthday ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] : [S.m])).flatMap(mo => pick(ymd(y, mo, 1), dim(y, mo), r, S.d)).sort((p, q) => p - q);
+      setpos(set, r.bysetpos).forEach(add);
+    }
+  }
+  return out;
+}
+// the first day from n on (null if there is none)
+function nextOcc(ev, n) {
+  const s = dn(ev.date);
+  if (!ev.rrule) return s >= n ? s : null;
+  n = Math.max(n, s);
+  for (let a = n, len = 70; a - n < 45000; a += len + 1, len *= 4) { const x = expand(ev, a, a + len); if (x.length) return x[0]; }
+  return null;
+}
+// the last day before n (null if there is none)
+function prevOcc(ev, n) {
+  const s = dn(ev.date);
+  if (!ev.rrule) return s < n ? s : null;
+  const u = parseRule(ev.rrule).until;
+  for (let b = Math.min(n - 1, u != null ? u : Infinity), len = 70; b >= s; b -= len + 1, len *= 4) { const x = expand(ev, b - len, b); if (x.length) return x[x.length - 1]; }
+  return null;
+}
+const withUntil = (rule, day) => { // day: number or null
+  const base = rule.split(';').filter(p => !/^(UNTIL|COUNT)=/i.test(p)).join(';');
+  return day == null ? base : base + ';UNTIL=' + iso(day).replace(/-/g, '');
+};
+// "for N times" becomes an end date, which is the only kind of end the app shows
+function dropCount(ev) {
+  const r = parseRule(ev.rrule);
+  if (!r.count) return ev.rrule;
+  const bare = { date: ev.date, rrule: withUntil(ev.rrule, null) };
+  let got = [], a = dn(ev.date);
+  for (let len = 400, i = 0; got.length < r.count && i < 12; i++) { got = got.concat(expand(bare, a, a + len)); a += len + 1; len *= 2; }
+  got = got.slice(0, r.count);
+  return withUntil(ev.rrule, got.length ? got[got.length - 1] : dn(ev.date));
+}
+
+/* ---------- the rule as the form shows it ---------- */
+// { freq: d|w|m|y, n, days: [1..7], mode: day|last|pos, pos: 1..4|-1, wd: 1..7|'wk', until: iso|null }
+const WK = [1, 2, 3, 4, 5];
+const sameSet = (a, b) => a.length === b.length && a.every(x => b.includes(x));
+function ruleToForm(rule, date) {
+  const r = parseRule(rule), f = { freq: { DAILY: 'd', WEEKLY: 'w', MONTHLY: 'm', YEARLY: 'y' }[r.freq], n: r.n, until: r.until != null ? iso(r.until) : null, ...formDefaults(date) };
+  const D = parts(dn(date));
+  if (!r.ok || r.count) return null;
+  if (f.freq === 'd') return r.byday || r.bymonth || r.bymonthday || r.bysetpos ? null : f;
+  if (f.freq === 'w') {
+    if (r.bymonth || r.bysetpos || r.bymonthday || (r.wkst !== 1 && r.n > 1)) return null;
+    if (r.byday) f.days = [...new Set(r.byday.map(b => b.wd))].sort();
+    return f;
+  }
+  if (f.freq === 'm' && r.bymonth) return null;
+  if (f.freq === 'y' && r.bymonth && !(r.bymonth.length === 1 && r.bymonth[0] === D.m)) return null;
+  if (f.freq === 'y' && !r.bymonth && (r.byday || r.bymonthday)) return null;
+  if (r.bymonthday) {
+    if (r.byday || r.bysetpos || r.bymonthday.length !== 1) return null;
+    if (r.bymonthday[0] === -1) f.mode = 'last';
+    else if (r.bymonthday[0] === D.d) f.mode = 'day';
+    else return null;
+    return f;
+  }
+  if (r.byday) {
+    f.mode = 'pos';
+    const one = r.bysetpos && r.bysetpos.length === 1 ? r.bysetpos[0] : 0;
+    if (r.byday.length === 1 && (one || r.byday[0].ord) && !(one && r.byday[0].ord)) { f.pos = one || r.byday[0].ord; f.wd = r.byday[0].wd; }
+    else if (one && sameSet(r.byday.map(b => b.wd), WK) && r.byday.every(b => !b.ord)) { f.pos = one; f.wd = 'wk'; }
+    else return null;
+    return [1, 2, 3, 4, -1].includes(f.pos) ? f : null;
+  }
+  f.mode = 'day';
+  return r.bysetpos ? null : f;
+}
+function formDefaults(date) {
+  const n = dn(date), D = parts(n);
+  return { days: [wdOf(n)], mode: 'day', pos: D.d > 28 ? -1 : Math.ceil(D.d / 7), wd: wdOf(n) };
+}
+function formToRule(f, date) {
+  const D = parts(dn(date));
+  let s = 'FREQ=' + { d: 'DAILY', w: 'WEEKLY', m: 'MONTHLY', y: 'YEARLY' }[f.freq];
+  if (f.n > 1) s += ';INTERVAL=' + f.n;
+  if (f.freq === 'w') s += ';BYDAY=' + (f.days.length ? f.days : [wdOf(dn(date))]).map(d => WD[d]).join(',');
+  if (f.freq === 'y') s += ';BYMONTH=' + D.m;
+  if (f.freq === 'm' || f.freq === 'y') {
+    if (f.mode === 'day') s += ';BYMONTHDAY=' + D.d;
+    else if (f.mode === 'last') s += ';BYMONTHDAY=-1';
+    else s += f.wd === 'wk' ? ';BYDAY=MO,TU,WE,TH,FR;BYSETPOS=' + f.pos : ';BYDAY=' + f.pos + WD[f.wd];
+  }
+  return f.until ? withUntil(s, dn(f.until)) : s;
+}
+const ordWord = (pos, fem) => ({ 1: 'prim', 2: 'second', 3: 'terz', 4: 'quart', '-1': 'ultim' })[pos] + (fem ? 'a' : 'o');
+function posText(f, article) {
+  const fem = f.wd === 7, w = ordWord(f.pos, fem) + ' ' + (f.wd === 'wk' ? 'giorno lavorativo' : WDAYS[f.wd]);
+  return article ? (f.pos === -1 ? "l'" : fem ? 'la ' : 'il ') + w : w;
+}
+function ruleText(ev, withEnd = true) {
+  if (!ev.rrule) return 'Mai';
+  const f = ruleToForm(ev.rrule, ev.date), u = parseRule(ev.rrule).until, D = parts(dn(ev.date));
+  const end = withEnd && u != null ? ', fino al ' + medDate(u) : '';
+  if (!f) return 'Regola personalizzata' + end;
+  let s;
+  if (f.freq === 'd') s = f.n > 1 ? `Ogni ${f.n} giorni` : 'Ogni giorno';
+  else if (f.freq === 'w') {
+    const days = joinAnd(f.days.map(d => WDAYS[d]));
+    if (f.n > 1) s = `Ogni ${f.n} settimane: ${days}`;
+    else s = f.days.length === 7 ? 'Ogni giorno' : sameSet(f.days, WK) ? 'Ogni giorno, dal lunedì al venerdì' : 'Ogni ' + days;
+  } else if (f.freq === 'm') {
+    const every = f.n > 1 ? `Ogni ${f.n} mesi, ` : 'Ogni mese, ';
+    s = f.mode === 'day' ? every + 'il giorno ' + D.d : f.mode === 'last' ? every + "l'ultimo giorno"
+      : f.n > 1 ? every + posText(f, true) : `Ogni ${posText(f)} del mese`;
+  } else {
+    const every = f.n > 1 ? `Ogni ${f.n} anni, ` : 'Ogni anno, ', mo = MONTHS[D.m - 1];
+    const di = /^[aeiou]/.test(mo) ? "d'" : 'di ';
+    s = every + (f.mode === 'day' ? `il ${D.d} ${mo}` : f.mode === 'last' ? `l'ultimo giorno ${di}${mo}` : `${posText(f, true)} ${di}${mo}`);
+  }
+  return s + end;
+}
+
+/* =================== notifications =================== */
+const UNITS = { m: ['minuto', 'minuti'], h: ['ora', 'ore'], d: ['giorno', 'giorni'], w: ['settimana', 'settimane'] };
+const unitText = a => `${a.n} ${UNITS[a.u][a.n === 1 ? 0 : 1]}`;
+const at = (day, time, mins = 0) => { const P = parts(day); return new Date(P.y, P.m - 1, P.d, +time.slice(0, 2), +time.slice(3, 5) - mins).getTime(); };
+// when one alert goes off: days and weeks move the date, so the hour stays the same across daylight saving
+function alertTime(ev, day, a) {
+  const ref = ev.time && ev.base !== 'notify' ? ev.time : ev.notify;
+  if (a.u === 'd' || a.u === 'w') return at(day - a.n * (a.u === 'w' ? 7 : 1), ref);
+  return at(day, ref) - a.n * (a.u === 'h' ? 36e5 : 6e4);
+}
+// every notification of the event on one day: [{ ts, alert }], earliest first, never two at the same moment
+function firesOn(ev, day) {
+  if (!ev.notify) return [];
+  const out = [{ ts: at(day, ev.notify), alert: null }];
+  for (const a of ev.alerts || []) { const ts = alertTime(ev, day, a); if (!out.some(o => o.ts === ts)) out.push({ ts, alert: a }); }
+  return out.sort((x, y) => x.ts - y.ts);
+}
+// the notifications between two moments (from excluded, to included)
+function firesBetween(ev, from, to) {
+  if (!ev.notify) return [];
+  const spread = Math.max(0, ...(ev.alerts || []).map(a => a.n * { m: 1 / 1440, h: 1 / 24, d: 1, w: 7 }[a.u]));
+  const day = ts => { const d = new Date(ts); return ymd(d.getFullYear(), d.getMonth() + 1, d.getDate()); };
+  const out = [];
+  for (const d of expand(ev, day(from) - 1, day(to) + Math.ceil(spread) + 1)) for (const f of firesOn(ev, d)) if (f.ts > from && f.ts <= to) out.push({ ...f, day: d });
+  return out;
+}
+
+/* =================== events =================== */
+const uid = () => [...crypto.getRandomValues(new Uint8Array(10))].map(b => b.toString(36).padStart(2, '0')).join('').slice(0, 16);
+function cleanEvent(e) {
+  if (!e || typeof e !== 'object' || !isIso(e.date) || !e.id) return null;
+  const o = { id: String(e.id), title: String(e.title || ''), date: e.date, time: isTime(e.time) ? e.time : null, notes: String(e.notes || '') };
+  o.rrule = typeof e.rrule === 'string' && parseRule(e.rrule).ok ? e.rrule : null;
+  o.ex = o.rrule && Array.isArray(e.ex) ? [...new Set(e.ex.filter(isIso))].sort() : [];
+  o.notify = isTime(e.notify) ? e.notify : null;
+  o.alerts = Array.isArray(e.alerts) ? e.alerts.filter(a => a && UNITS[a.u] && Number.isInteger(a.n) && a.n > 0 && a.n < 10000).slice(0, 5).map(a => ({ n: a.n, u: a.u })) : [];
+  o.base = e.base === 'notify' ? 'notify' : 'event';
+  o.u = Number(e.u) || 0;
+  return o;
+}
+
+/* =================== iCalendar (.ics) =================== */
+const icsEsc = s => s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+const icsUn = s => s.replace(/\\([nN\\;,])/g, (m, c) => c === 'n' || c === 'N' ? '\n' : c);
+function foldLine(line) { // at most 75 bytes per line
+  const enc = new TextEncoder(); let out = '', n = 0;
+  for (const ch of line) { const b = enc.encode(ch).length; if (n + b > 74) { out += '\r\n '; n = 1; } out += ch; n += b; }
+  return out;
+}
+function trigger(ms) {
+  const neg = ms < 0; let m = Math.round(Math.abs(ms) / 6e4);
+  const d = Math.floor(m / 1440); m -= d * 1440; const h = Math.floor(m / 60); m -= h * 60;
+  return (neg ? '-' : '') + 'P' + (d ? d + 'D' : '') + (h || m || !d ? 'T' + (h ? h + 'H' : '') + (m || !h ? m + 'M' : '') : '');
+}
+function toICS(cal) {
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//egon984//Calendario//IT', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:' + icsEsc(cal.name), 'X-APPLE-CALENDAR-COLOR:' + cal.color];
+  try { L.push('X-WR-TIMEZONE:' + Intl.DateTimeFormat().resolvedOptions().timeZone); } catch {}
+  const now = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
+  for (const ev of cal.list) {
+    const d = ev.date.replace(/-/g, ''), tm = ev.time ? 'T' + ev.time.replace(':', '') + '00' : '';
+    L.push('BEGIN:VEVENT', 'UID:' + icsEsc(ev.id), 'DTSTAMP:' + now, ev.time ? `DTSTART:${d}${tm}` : 'DTSTART;VALUE=DATE:' + d);
+    if (!ev.time) L.push('DTEND;VALUE=DATE:' + iso(dn(ev.date) + 1).replace(/-/g, ''));
+    L.push('SUMMARY:' + icsEsc(ev.title));
+    if (ev.notes) L.push('DESCRIPTION:' + icsEsc(ev.notes));
+    if (ev.rrule) L.push('RRULE:' + ev.rrule.replace(/UNTIL=(\d{8})/, (m, x) => 'UNTIL=' + x + (ev.time ? 'T235959' : '')));
+    for (const x of ev.ex) L.push(ev.time ? `EXDATE:${x.replace(/-/g, '')}${tm}` : 'EXDATE;VALUE=DATE:' + x.replace(/-/g, ''));
+    // our own fields, so that coming back here nothing is lost; the VALARMs are for the other programs
+    L.push('X-CALENDARIO-AVVISI:' + icsEsc(JSON.stringify({ notify: ev.notify, alerts: ev.alerts, base: ev.base })));
+    const t0 = at(dn(ev.date), ev.time || '00:00');
+    for (const f of firesOn(ev, dn(ev.date))) L.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + icsEsc(ev.title || 'Evento'), 'TRIGGER:' + trigger(f.ts - t0), 'END:VALARM');
+    L.push('END:VEVENT');
+  }
+  L.push('END:VCALENDAR');
+  return L.map(foldLine).join('\r\n') + '\r\n';
+}
+const WIN_TZ = { 'W. Europe Standard Time': 'Europe/Rome', 'Romance Standard Time': 'Europe/Paris', 'Central Europe Standard Time': 'Europe/Budapest', 'Central European Standard Time': 'Europe/Warsaw', 'GMT Standard Time': 'Europe/London', 'GTB Standard Time': 'Europe/Athens', 'Eastern Standard Time': 'America/New_York', 'Central Standard Time': 'America/Chicago', 'Mountain Standard Time': 'America/Denver', 'Pacific Standard Time': 'America/Los_Angeles', 'Tokyo Standard Time': 'Asia/Tokyo', 'China Standard Time': 'Asia/Shanghai', 'UTC': 'UTC' };
+function zoned(y, m, d, h, mi, tz) { // a wall-clock time in another zone → a moment
+  let fmt;
+  try { fmt = new Intl.DateTimeFormat('en-US', { timeZone: WIN_TZ[tz] || tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }); } catch { return null; }
+  const want = Date.UTC(y, m - 1, d, h, mi);
+  let ts = want;
+  for (let i = 0; i < 2; i++) { const o = {}; for (const p of fmt.formatToParts(ts)) o[p.type] = +p.value; ts += want - Date.UTC(o.year, o.month - 1, o.day, o.hour, o.minute); }
+  return ts;
+}
+// a DTSTART-like value → { day, time (null for a whole day), shift: days moved by the time zone }
+function icsDate(v, prm = {}) {
+  const m = (v || '').trim().match(/^(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d)(\d\d)?(Z)?)?/);
+  if (!m) return null;
+  const day = ymd(+m[1], +m[2], +m[3]);
+  if (!m[4]) return { day, time: null, shift: 0 };
+  let ts = null;
+  if (m[7]) ts = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
+  else if (prm.TZID) ts = zoned(+m[1], +m[2], +m[3], +m[4], +m[5], prm.TZID);
+  if (ts == null) return { day, time: m[4] + ':' + m[5], shift: 0 };
+  const d = new Date(ts), nd = ymd(d.getFullYear(), d.getMonth() + 1, d.getDate());
+  return { day: nd, time: p2(d.getHours()) + ':' + p2(d.getMinutes()), shift: nd - day };
+}
+function durMin(s) {
+  const m = (s || '').trim().match(/^([+-]?)P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/i);
+  if (!m) return null;
+  return (m[1] === '-' ? -1 : 1) * ((+m[2] || 0) * 10080 + (+m[3] || 0) * 1440 + (+m[4] || 0) * 60 + (+m[5] || 0));
+}
+const toUnits = min => min % 10080 === 0 ? { n: min / 10080, u: 'w' } : min % 1440 === 0 ? { n: min / 1440, u: 'd' } : min % 60 === 0 ? { n: min / 60, u: 'h' } : { n: min, u: 'm' };
+function plainText(s) {
+  if (!/<(br|p|a|b|i|u|ul|li|div|span|html-blob)\b[^>]*>/i.test(s)) return s.trim();
+  s = s.replace(/<a\b[^>]*href="([^"]*)"[^>]*>(.*?)<\/a>/gis, (m, h, x) => x.includes(h) || h.includes(x) ? h : `${x} (${h})`)
+    .replace(/<br\s*\/?>|<\/(p|div|li)>/gi, '\n').replace(/<li\b[^>]*>/gi, '- ').replace(/<\/?[a-z][^>]*>/gi, '');
+  return s.replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/\n{3,}/g, '\n\n').trim();
+}
+const addExtras = (notes, x) => x.length ? (notes ? notes + '\n\n' : '') + x.join('\n') : notes;
+// reads a file: { name, color, events, skipped }
+function parseICS(text) {
+  const lines = text.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n').replace(/\n[ \t]/g, '').split('\n');
+  const out = { name: '', color: '', events: [], skipped: 0 }, stack = [];
+  const raw = [];
+  for (const line of lines) {
+    const m = line.match(/^([A-Za-z0-9-]+)((?:;[^=;:]+=(?:"[^"]*"|[^;:"]*)(?:,(?:"[^"]*"|[^;:"]*))*)*):(.*)$/);
+    if (!m) continue;
+    const key = m[1].toUpperCase(), val = m[3], prm = {};
+    for (const q of m[2].matchAll(/;([^=;:]+)=("[^"]*"|[^;:"]*)/g)) prm[q[1].toUpperCase()] = q[2].replace(/^"|"$/g, '');
+    if (key === 'BEGIN') { const c = { type: val.toUpperCase(), p: [], kids: [] }; if (stack.length) stack[stack.length - 1].kids.push(c); stack.push(c); continue; }
+    if (key === 'END') { const c = stack.pop(); if (c && c.type === 'VEVENT') raw.push(c); continue; }
+    const top = stack[stack.length - 1];
+    if (top) top.p.push({ key, val, prm });
+    if (top && top.type === 'VCALENDAR') {
+      if (key === 'X-WR-CALNAME' || (key === 'NAME' && !out.name)) out.name = icsUn(val).trim();
+      if ((key === 'X-APPLE-CALENDAR-COLOR' || key === 'COLOR') && /^#[0-9a-f]{6}/i.test(val)) out.color = val.slice(0, 7).toLowerCase();
+    }
+  }
+  if (!/BEGIN:VCALENDAR/i.test(text)) throw new Error('non è un file di calendario');
+  const masters = new Map(), moved = [];
+  for (const c of raw) {
+    const g = k => c.p.find(x => x.key === k), all = k => c.p.filter(x => x.key === k);
+    const ds = g('DTSTART'), start = ds && icsDate(ds.val, ds.prm);
+    if (!start) { out.skipped++; continue; }
+    const id = g('UID') ? icsUn(g('UID').val).trim() : uid();
+    const rid = g('RECURRENCE-ID'), ridD = rid && icsDate(rid.val, rid.prm);
+    const cancelled = /CANCELLED/i.test((g('STATUS') || {}).val || '');
+    if (cancelled) { if (ridD) moved.push([id, iso(ridD.day)]); else out.skipped++; continue; }
+    const ev = { id: ridD ? id + '#' + iso(ridD.day) : id, title: g('SUMMARY') ? icsUn(g('SUMMARY').val).trim() : '', date: iso(start.day), time: start.time, notes: g('DESCRIPTION') ? plainText(icsUn(g('DESCRIPTION').val)) : '', rrule: null, ex: [], notify: null, alerts: [], base: 'event' };
+    if (ridD) moved.push([id, iso(ridD.day)]);
+    const extra = [];
+    // what the app has no field for goes to the notes
+    let end = g('DTEND') && icsDate(g('DTEND').val, g('DTEND').prm);
+    const dur = g('DURATION') && durMin(g('DURATION').val);
+    if (!end && dur) { if (start.time) { const d = new Date(at(start.day, start.time) + dur * 6e4); end = { day: ymd(d.getFullYear(), d.getMonth() + 1, d.getDate()), time: p2(d.getHours()) + ':' + p2(d.getMinutes()) }; } else end = { day: start.day + Math.round(dur / 1440), time: null }; }
+    if (end && start.time && end.time && (end.day > start.day || end.time > start.time)) extra.push('Fine: ' + (end.day === start.day ? end.time : `${longDate(end.day)}, ${end.time}`));
+    if (end && !start.time && end.day > start.day + 1) extra.push('Fine: ' + longDate(end.day - 1));
+    if (g('LOCATION') && g('LOCATION').val.trim()) extra.push('Luogo: ' + icsUn(g('LOCATION').val).replace(/\s*\n\s*/g, ', ').trim());
+    const who = x => { const mail = x.val.replace(/^mailto:/i, ''); return x.prm.CN && x.prm.CN !== mail ? `${x.prm.CN} (${mail})` : mail; };
+    if (g('ORGANIZER') && all('ATTENDEE').length) extra.push('Organizzatore: ' + who(g('ORGANIZER')));
+    if (all('ATTENDEE').length) extra.push('Partecipanti: ' + all('ATTENDEE').map(who).join(', '));
+    for (const k of ['URL', 'X-GOOGLE-CONFERENCE']) for (const x of all(k)) if (x.val.trim() && !ev.notes.includes(x.val.trim())) extra.push('Link: ' + x.val.trim());
+    for (const x of all('ATTACH')) if (/^https?:/i.test(x.val)) extra.push('Allegato: ' + x.val);
+    // repetition
+    const rr = g('RRULE');
+    if (rr && !ridD) {
+      let rule = rr.val.trim().toUpperCase();
+      if (!parseRule(rule).ok) extra.push('Ripetizione non riconosciuta: ' + rule);
+      else {
+        const um = rule.match(/UNTIL=(\d{8}(?:T\d{6}Z?)?)/);
+        if (um) { const u = icsDate(um[1]); let d = u.day; if (start.time && u.time && u.time < start.time) d--; rule = withUntil(rule, d); }
+        if (start.shift && /FREQ=WEEKLY/.test(rule)) rule = rule.replace(/BYDAY=([A-Z,]+)/, (m0, l) => 'BYDAY=' + l.split(',').map(x => WD[(WD.indexOf(x) - 1 + start.shift + 7) % 7 + 1]).join(','));
+        rule = rule.split(';').filter(x => /^(FREQ|INTERVAL|COUNT|UNTIL|BYDAY|BYMONTHDAY|BYMONTH|BYSETPOS|WKST)=/.test(x)).join(';');
+        ev.rrule = rule; ev.rrule = dropCount(ev);
+        for (const x of all('EXDATE')) for (const v of x.val.split(',')) { const d = icsDate(v, x.prm); if (d) ev.ex.push(iso(d.day)); }
+      }
+    }
+    for (const x of all('RDATE')) extra.push('Altre date: ' + x.val.split(',').map(v => icsDate(v.split('/')[0], x.prm)).filter(Boolean).map(d => medDate(d.day)).join(', '));
+    // notifications: ours if the file comes from here, otherwise the nearest alarm on the day itself is the main one
+    const own = g('X-CALENDARIO-AVVISI');
+    let done = false;
+    if (own) try { const o = JSON.parse(icsUn(own.val)); ev.notify = o.notify; ev.alerts = o.alerts; ev.base = o.base; done = true; } catch {}
+    if (!done) {
+      const t0 = at(start.day, start.time || '00:00'), mins = [];
+      for (const a of c.kids.filter(k => k.type === 'VALARM')) {
+        const tr = a.p.find(x => x.key === 'TRIGGER'); if (!tr) continue;
+        let m = durMin(tr.val);
+        if (m != null && /END/i.test(tr.prm.RELATED || '') && end) m += Math.round((at(end.day, end.time || '00:00') - t0) / 6e4);
+        if (m == null) { const d = icsDate(tr.val, tr.prm); if (d && d.time) m = Math.round((at(d.day, d.time) - t0) / 6e4); }
+        if (m != null && !mins.includes(m)) mins.push(m);
+      }
+      if (mins.length) {
+        const t = start.time ? +start.time.slice(0, 2) * 60 + +start.time.slice(3) : 0;
+        const sameDay = mins.filter(m => t + m >= 0 && t + m < 1440).sort((a, b) => Math.abs(a) - Math.abs(b));
+        let main = sameDay.length ? sameDay[0] : null, rest = mins.filter(m => m !== main && m < 0);
+        if (main != null) ev.notify = p2(Math.floor((t + main) / 60)) + ':' + p2((t + main) % 60);
+        else if (start.time) ev.notify = start.time;
+        else { const k = ((rest.length ? Math.max(...rest) : 540) % 1440 + 1440) % 1440; ev.notify = p2(Math.floor(k / 60)) + ':' + p2(k % 60); }
+        const nt = +ev.notify.slice(0, 2) * 60 + +ev.notify.slice(3);
+        rest = rest.map(m => start.time ? -m : nt - m).filter(m => m > 0).sort((a, b) => a - b);
+        ev.alerts = rest.slice(0, 5).map(toUnits);
+        if (rest.length > 5) extra.push('Altri avvisi: ' + rest.slice(5).map(m => unitText(toUnits(m)) + ' prima').join(', '));
+      }
+    }
+    ev.notes = addExtras(ev.notes, extra);
+    if (ridD) out.events.push(ev); else { masters.set(id, ev); out.events.push(ev); }
+  }
+  for (const [id, d] of moved) { const m = masters.get(id); if (m && m.rrule) m.ex.push(d); }
+  out.events = out.events.map(e => { // the first day must be one of the days of the rule
+    if (e.rrule) { const s = dn(e.date), bare = { ...e, ex: [] }; if (!expand(bare, s, s).length) { const n = nextOcc(bare, s); if (n != null) e.date = iso(n); else e.rrule = null; } }
+    return cleanEvent({ ...e, u: 1 });
+  }).filter(Boolean);
+  return out;
+}
+
+/* =================== CSV =================== */
+function toCSV(cals) {
+  const q = s => /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  // a cell that starts like a formula would be run by Excel
+  const safe = s => /^[=+\-@\t]/.test(s) ? "'" + s : s;
+  const rows = [['Subject', 'Start Date', 'Start Time', 'All Day Event', 'Description', 'Calendar', 'Repeat', 'Reminder Time', 'Alerts']];
+  for (const c of cals) for (const e of c.list) rows.push([safe(e.title), e.date, e.time || '', e.time ? 'False' : 'True', safe(e.notes), safe(c.name), e.rrule ? ruleText(e) : '', e.notify || '', e.notify ? e.alerts.map(a => unitText(a) + ' prima').join(' + ') : '']);
+  return '\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n') + '\r\n';
+}
+function splitCSV(text) {
+  text = text.replace(/^\ufeff/, '');
+  const head = text.split(/\r?\n/, 1)[0], sep = [',', ';', '\t'].map(c => [head.split(c).length, c]).sort((a, b) => b[0] - a[0])[0][1];
+  const rows = []; let row = [], cell = '', inq = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inq) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else inq = false; } else cell += c; }
+    else if (c === '"' && !cell) inq = true;
+    else if (c === sep) { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cell); cell = ''; if (row.some(x => x.trim())) rows.push(row); row = []; }
+    else cell += c;
+  }
+  row.push(cell); if (row.some(x => x.trim())) rows.push(row);
+  return rows;
+}
+function csvTime(s) {
+  const m = (s || '').trim().match(/^(\d{1,2})[:.](\d\d)(?:[:.]\d\d)?\s*([ap])?\.?m?\.?$/i);
+  if (!m) return null;
+  let h = +m[1]; if (m[3]) h = h % 12 + (/p/i.test(m[3]) ? 12 : 0);
+  return h < 24 && +m[2] < 60 ? p2(h) + ':' + m[2] : null;
+}
+// returns a list of calendars { name, events, skipped }
+function parseCSV(text) {
+  const rows = splitCSV(text), head = (rows.shift() || []).map(h => h.trim().toLowerCase());
+  const col = (...n) => head.findIndex(h => n.includes(h));
+  const C = { title: col('subject', 'title', 'summary', 'name', 'event', 'oggetto', 'titolo', 'nome', 'evento'), date: col('start date', 'date', 'start', 'data', 'data inizio', 'data di inizio', 'inizio'), time: col('start time', 'time', 'ora', 'ora inizio', 'ora di inizio', 'orario'),
+    allday: col('all day event', 'all day', 'tutto il giorno', 'giornata intera'), notes: col('description', 'notes', 'descrizione', 'note'), endd: col('end date', 'data fine', 'data di fine'), endt: col('end time', 'ora fine', 'ora di fine'), loc: col('location', 'where', 'luogo', 'posizione'), cal: col('calendar', 'calendario'), rep: col('repeat', 'ripetizione'), rem: col('reminder time') };
+  if (C.title < 0 || C.date < 0) throw new Error('mancano le colonne con il nome e la data');
+  const cell = (r, i) => i < 0 ? '' : (r[i] || '').trim();
+  // 03/12 is ambiguous: look at the whole column, then at the language of the headings
+  let dmy = !head.includes('start date');
+  for (const r of rows) { const m = cell(r, C.date).match(/^(\d{1,2})[/.-](\d{1,2})[/.-]\d{2,4}/); if (m && +m[1] > 12) { dmy = true; break; } if (m && +m[2] > 12) { dmy = false; break; } }
+  const date = s => {
+    let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/), y, mo, d;
+    if (m) [, y, mo, d] = m.map(Number);
+    else { m = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})/); if (!m) return null; y = +m[3] < 100 ? 2000 + +m[3] : +m[3]; [d, mo] = dmy ? [+m[1], +m[2]] : [+m[2], +m[1]]; }
+    return mo >= 1 && mo <= 12 && d >= 1 && d <= dim(y, mo) ? iso(ymd(y, mo, d)) : null;
+  };
+  const cals = new Map(), undo = s => s.replace(/^'(?=[=+\-@\t])/, ''); let skipped = 0;
+  rows.forEach(r => {
+    const d = date(cell(r, C.date));
+    if (!d) { skipped++; return; }
+    const tm = /^(true|1|yes|s[iì]|vero)$/i.test(cell(r, C.allday)) ? null : csvTime(cell(r, C.time) || (cell(r, C.date).match(/[ T](\d{1,2}:\d\d.*)$/) || [])[1]);
+    const extra = [], ed = date(cell(r, C.endd)), et = tm && csvTime(cell(r, C.endt));
+    if (tm && et && !(ed === d && et === tm)) extra.push('Fine: ' + (ed && ed !== d ? longDate(dn(ed)) + ', ' : '') + et);
+    else if (!tm && ed && ed > d) extra.push('Fine: ' + longDate(dn(ed)));
+    if (cell(r, C.loc)) extra.push('Luogo: ' + cell(r, C.loc));
+    if (cell(r, C.rep)) extra.push('Ripetizione: ' + cell(r, C.rep));
+    const name = undo(cell(r, C.cal)), title = undo(cell(r, C.title)), rem = csvTime(cell(r, C.rem));
+    if (!cals.has(name)) cals.set(name, { name, color: '', events: [], skipped: 0, ids: new Map() });
+    const c = cals.get(name);
+    // the same row gives the same id, so importing the file again makes no doubles
+    const key = [title, d, tm || ''].join('|'), k = (c.ids.get(key) || 0) + 1; c.ids.set(key, k);
+    let h = 5381; for (const ch of key) h = (h * 33 ^ ch.codePointAt(0)) >>> 0;
+    let h2 = 52711; for (const ch of key) h2 = (h2 * 31 + ch.codePointAt(0)) >>> 0;
+    c.events.push(cleanEvent({ id: `csv-${h.toString(36)}${h2.toString(36)}${k > 1 ? '-' + k : ''}`, title, date: d, time: tm, notes: addExtras(undo(cell(r, C.notes)), extra), notify: rem, u: 1 }));
+  });
+  const list = [...cals.values()]; if (list[0]) list[0].skipped = skipped;
+  return list;
+}
+
+/* =================== ZIP (no libraries) =================== */
+const CRC_TABLE = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(bytes) { let c = 0xffffffff; for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
+function makeZip(files) {
+  const enc = new TextEncoder(), parts = [], central = [];
+  const d = new Date();
+  const time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+  const date = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+  let offset = 0;
+  for (const f of files) {
+    const name = enc.encode(f.name), data = enc.encode(f.text), crc = crc32(data);
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true);
+    h.setUint16(10, time, true); h.setUint16(12, date, true); h.setUint32(14, crc, true);
+    h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, name.length, true); h.setUint16(28, 0, true);
+    parts.push(h.buffer, name, data);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true);
+    c.setUint16(12, time, true); c.setUint16(14, date, true); c.setUint32(16, crc, true);
+    c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, name.length, true);
+    c.setUint32(42, offset, true);
+    central.push(c.buffer, name);
+    offset += 30 + name.length + data.length;
+  }
+  const size = central.reduce((n, p) => n + (p.byteLength || p.length), 0);
+  const e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true);
+  e.setUint32(12, size, true); e.setUint32(16, offset, true);
+  return new Blob([...parts, ...central, e.buffer], { type: 'application/zip' });
+}
+async function readZip(buf) {
+  const v = new DataView(buf), u8 = new Uint8Array(buf), out = [];
+  let eocd = -1;
+  for (let i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 65557); i--) if (v.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new Error('not a zip file');
+  const count = v.getUint16(eocd + 10, true);
+  let p = v.getUint32(eocd + 16, true);
+  const dec = new TextDecoder();
+  for (let k = 0; k < count && v.getUint32(p, true) === 0x02014b50; k++) {
+    const method = v.getUint16(p + 10, true), csize = v.getUint32(p + 20, true);
+    const nlen = v.getUint16(p + 28, true), xlen = v.getUint16(p + 30, true), clen = v.getUint16(p + 32, true), loc = v.getUint32(p + 42, true);
+    const name = dec.decode(u8.subarray(p + 46, p + 46 + nlen));
+    p += 46 + nlen + xlen + clen;
+    if (name.endsWith('/')) continue;
+    const start = loc + 30 + v.getUint16(loc + 26, true) + v.getUint16(loc + 28, true);
+    const raw = u8.subarray(start, start + csize);
+    let data;
+    if (method === 0) data = raw;
+    else if (method === 8 && typeof DecompressionStream !== 'undefined') data = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+    else { out.push({ name, skipped: true }); continue; }
+    out.push({ name, bytes: data });
+  }
+  return out;
+}
+
+
+/* =================== small helpers =================== */
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem('cal.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('cal.' + k, JSON.stringify(v)); } catch {} },
+  del(k) { try { localStorage.removeItem('cal.' + k); } catch {} },
+};
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') e.className = v;
+    else if (k === 'value') e.value = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (v != null && v !== false) e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const k of kids.flat()) if (k != null) e.append(k);
+  return e;
+}
+const ICONS = {
+  dots: '<circle cx="12" cy="5" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="12" cy="19" r="1.2"/>',
+  refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>',
+  gear: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.8"/><circle cx="8" cy="17" r="2.8"/>',
+  side: '<path d="M4 6h16M4 12h16M4 18h10"/>', left: '<path d="m15 18-6-6 6-6"/>', right: '<path d="m9 6 6 6-6 6"/>', down: '<path d="m6 9 6 6 6-6"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>', check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  month: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/>',
+  bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 21h4"/>',
+  repeat: '<path d="M5 11V9.500A3.500 3.500 0 0 1 8.500 6H19M16 3l3 3-3 3"/><path d="M19 13v1.500a3.500 3.500 0 0 1-3.500 3.500H5M8 21l-3-3 3-3"/>',
+};
+function icon(name) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'i'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = ICONS[name]; return s; }
+$$('[data-i]').forEach(b => b.append(icon(b.dataset.i)));
+function toast(msg, err = false, action = null) {
+  const n = el('div', { class: 'toast' + (err ? ' err' : '') }, msg, action ? el('button', { onclick: () => { n.remove(); action.fn(); } }, action.label) : null);
+  $('#toasts').append(n);
+  setTimeout(() => n.remove(), action ? 6000 : err ? 5000 : 2600);
+}
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const collator = new Intl.Collator('it', { numeric: true, sensitivity: 'base' });
+const isHex = x => typeof x === 'string' && /^#[0-9a-f]{6}$/i.test(x);
+const hexRgb = h => { const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+const lum = rgb => { const f = c => { c /= 255; return c <= .03928 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; }; return .2126 * f(rgb[0]) + .7152 * f(rgb[1]) + .0722 * f(rgb[2]); };
+const onColor = hex => 1.05 / (lum(hexRgb(hex)) + .05) >= 3 ? '#ffffff' : '#000000';
+const tint = hex => `--c:${hex};--cf:${onColor(hex)}`;
+const COLORS = [['Azzurro', '#3584e4'], ['Verde', '#3a944a'], ['Arancione', '#ed5b00'], ['Viola', '#9141ac'], ['Rosso', '#e62d42'], ['Giallo', '#c88800'], ['Verde acqua', '#2190a4'], ['Rosa', '#d56199'], ['Ardesia', '#6f8396']];
+
+/* =================== the data =================== */
+// one file per calendar (calendari/<id>.json) and one for the settings; two devices' changes are joined event by event
+const cals = new Map(); // id → { id, name, color, hidden, muted, order, updated, events: Map, gone: {id: time} }
+const files = new Map(); // path → { path, text, sha, dirty, deleted }
+const SETTINGS = 'impostazioni.json';
+const calPath = id => `calendari/${id}.json`;
+const isCalFile = p => /^calendari\/[\w-]+\.json$/.test(p);
+const prefs = { accent: null, colors: [], updated: 0 };
+const calendars = () => [...cals.values()].sort((a, b) => a.order - b.order || collator.compare(a.name, b.name));
+const evList = c => [...c.events.values()];
+
+function calText(c) {
+  const evs = evList(c).sort((a, b) => a.id < b.id ? -1 : 1).map(e => JSON.stringify(e));
+  const { id, name, color, hidden, muted, order, updated } = c;
+  return JSON.stringify({ id, name, color, hidden, muted, order, updated, gone: c.gone }).slice(0, -1) + ',"events":[' + (evs.length ? '\n' + evs.join(',\n') + '\n' : '') + ']}\n';
+}
+function parseCal(text, path) {
+  const d = JSON.parse(text), id = path.slice(10, -5), c = { id, name: String(d.name || 'Calendario'), color: isHex(d.color) ? d.color : '#3584e4', hidden: !!d.hidden, muted: !!d.muted, order: Number(d.order) || 0, updated: Number(d.updated) || 0, events: new Map(), gone: {} };
+  for (const e of d.events || []) { const x = cleanEvent(e); if (x) c.events.set(x.id, x); }
+  for (const [k, v] of Object.entries(d.gone || {})) if (Number(v) > Date.now() - 400 * DAY) c.gone[k] = Number(v);
+  return c;
+}
+function mergeCal(a, b) { // the most recent change wins, separately for the calendar and for each of its events
+  const m = { ...(b.updated > a.updated ? b : a), events: new Map(), gone: { ...a.gone } };
+  for (const [k, v] of Object.entries(b.gone)) m.gone[k] = Math.max(v, m.gone[k] || 0);
+  for (const src of [a, b]) for (const e of src.events.values()) { const old = m.events.get(e.id); if (!old || e.u > old.u) m.events.set(e.id, e); }
+  for (const [k, v] of Object.entries(m.gone)) { const e = m.events.get(k); if (e && e.u > v) delete m.gone[k]; else m.events.delete(k); }
+  return m;
+}
+const store = {
+  db: null,
+  open() {
+    return new Promise(res => {
+      let r; try { r = indexedDB.open('calendario', 1); } catch { return res(false); }
+      r.onupgradeneeded = () => r.result.createObjectStore('files', { keyPath: 'path' });
+      r.onsuccess = () => { this.db = r.result; res(true); };
+      r.onerror = () => res(false);
+    });
+  },
+  run(mode, fn) {
+    return new Promise((res, rej) => {
+      if (!this.db) return res(null);
+      try { const tx = this.db.transaction('files', mode), q = fn(tx.objectStore('files')); tx.oncomplete = () => res(q && q.result); tx.onerror = tx.onabort = () => rej(tx.error); } catch (e) { rej(e); }
+    });
+  },
+  all() { return this.run('readonly', s => s.getAll()); },
+  put(r) { return this.run('readwrite', s => s.put({ ...r })); },
+  del(p) { return this.run('readwrite', s => s.delete(p)); },
+};
+const tabs = 'BroadcastChannel' in window ? new BroadcastChannel('calendario') : null; // the same app open twice in this browser
+const saved = p => p.then(() => {}, e => { console.error(e); toast('Non riesco a salvare su questo dispositivo: lo spazio potrebbe essere esaurito', true); });
+async function persist(r) { await saved(store.put(r)); if (tabs) tabs.postMessage(r.path); }
+function dropFile(path) { files.delete(path); saved(store.del(path)).then(() => tabs && tabs.postMessage(path)); }
+function writeFile(path, text) {
+  const r = files.get(path) || { path, sha: null };
+  Object.assign(r, { text, dirty: true, deleted: false });
+  files.set(path, r); persist(r); scheduleSync(1500);
+}
+function saveCal(c) { cals.set(c.id, c); writeFile(calPath(c.id), calText(c)); dataChanged(); }
+function saveMeta(c, change) { Object.assign(c, change, { updated: Date.now() }); saveCal(c); }
+function removeCal(c) {
+  cals.delete(c.id);
+  const r = files.get(calPath(c.id));
+  if (r && r.sha) { Object.assign(r, { deleted: true, dirty: true }); persist(r); scheduleSync(1500); } else dropFile(calPath(c.id));
+  dataChanged();
+}
+function savePrefs(change) { Object.assign(prefs, change, { updated: Date.now() }); writeFile(SETTINGS, JSON.stringify(prefs, null, 1) + '\n'); applyAccent(); }
+function load(path, text) { // a file that arrived → what the app shows
+  try {
+    if (path === SETTINGS) { const d = JSON.parse(text); prefs.accent = isHex(d.accent) ? d.accent : null; prefs.colors = (Array.isArray(d.colors) ? d.colors : []).filter(isHex).slice(-20); prefs.updated = Number(d.updated) || 0; applyAccent(); }
+    else cals.set(path.slice(10, -5), parseCal(text, path));
+  } catch (e) { console.error(path, e); }
+}
+function newCal(name, color, extra = {}) {
+  const used = new Set(calendars().map(c => c.color));
+  return { id: uid(), name, color: color || (COLORS.find(([, h]) => !used.has(h)) || COLORS[cals.size % COLORS.length])[1], hidden: false, muted: false, order: Math.max(0, ...calendars().map(c => c.order)) + 1, updated: Date.now(), events: new Map(), gone: {}, ...extra };
+}
+/* ---------- changes to events, with a way back ---------- */
+let journal = null;
+function putEvents(c, list) {
+  for (const e of list) { if (journal) journal.push([c.id, e.id, c.events.get(e.id)]); c.events.set(e.id, { ...e, u: Date.now() }); delete c.gone[e.id]; }
+  saveCal(c);
+}
+function dropEvent(c, id) {
+  if (journal) journal.push([c.id, id, c.events.get(id)]);
+  c.events.delete(id); c.gone[id] = Date.now(); saveCal(c);
+}
+function withUndo(msg, fn) {
+  const j = journal = []; try { fn(); } finally { journal = null; }
+  toast(msg, false, { label: 'Annulla', fn: () => { for (const [cid, id, old] of j.reverse()) { const c = cals.get(cid); if (!c) continue; if (old) putEvents(c, [old]); else dropEvent(c, id); } refresh(); } });
+}
+
+/* =================== GitHub and Dropbox =================== */
+const cfg = { repo: LS.get('repo', ''), token: LS.get('token', ''), dbx: LS.get('dbx', null), branch: null };
+const isGH = () => !!(cfg.repo && cfg.token), isDbx = () => !!(cfg.dbx && cfg.dbx.refresh), synced = () => isGH() || isDbx();
+class ApiError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+const b64enc = str => { const b = new TextEncoder().encode(str); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); };
+const b64dec = s => new TextDecoder().decode(Uint8Array.from(atob((s || '').replace(/\s/g, '')), c => c.charCodeAt(0)));
+const gh = {
+  async req(method, path, body) {
+    let res;
+    try {
+      res = await fetch('https://api.github.com/repos/' + cfg.repo + path, { method, cache: 'no-store', body: body ? JSON.stringify(body) : undefined,
+        headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + cfg.token, 'X-GitHub-Api-Version': '2022-11-28', ...(body ? { 'Content-Type': 'application/json' } : {}) } });
+    } catch { throw new ApiError(0, ''); }
+    const d = await res.json().catch(() => null);
+    if (!res.ok) throw new ApiError(res.status, (d && d.message) || String(res.status));
+    return d;
+  },
+  async list() {
+    if (!cfg.branch) { const i = await this.req('GET', ''); cfg.branch = i.default_branch || 'main'; LS.set('private', !!i.private); }
+    let tree; try { tree = (await this.req('GET', `/git/trees/${encodeURIComponent(cfg.branch)}?recursive=1`)).tree || []; } catch (e) { if (e.status === 409 || e.status === 404) tree = []; else throw e; }
+    return new Map(tree.filter(e => e.type === 'blob').map(e => [e.path, e.sha]));
+  },
+  async read(path, ver) { return b64dec((await this.req('GET', '/git/blobs/' + ver)).content); },
+  async write(path, text, ver) { return (await this.req('PUT', '/contents/' + path, { message: (ver ? 'Aggiorna ' : 'Crea ') + path, content: b64enc(text), ...(ver ? { sha: ver } : {}) })).content.sha; },
+  remove(path, ver) { return this.req('DELETE', '/contents/' + path, { message: 'Elimina ' + path, sha: ver }); },
+};
+const DBX_KEY = ''; // the "App key" of the app registered on dropbox.com/developers; empty = no Dropbox button
+const b64url = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const asciiJSON = v => JSON.stringify(v).replace(/[\u007f-￿]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+const dbx = {
+  access: null, exp: 0,
+  async token() {
+    if (this.access && Date.now() < this.exp - 60000) return this.access;
+    let res; try { res = await fetch('https://api.dropboxapi.com/oauth2/token', { method: 'POST', cache: 'no-store', body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: cfg.dbx.refresh, client_id: DBX_KEY }) }); } catch { throw new ApiError(0, ''); }
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok || !d.access_token) throw new ApiError(res.status >= 500 ? res.status : 401, d.error_description || String(res.status));
+    this.access = d.access_token; this.exp = Date.now() + (d.expires_in || 14400) * 1000;
+    return this.access;
+  },
+  async call(kind, ep, arg, body, retry = true) {
+    const headers = { Authorization: 'Bearer ' + await this.token() }; let payload;
+    if (kind === 'rpc') { if (arg !== undefined) { headers['Content-Type'] = 'application/json'; payload = JSON.stringify(arg); } }
+    else { headers['Dropbox-API-Arg'] = asciiJSON(arg); if (body != null) { headers['Content-Type'] = 'application/octet-stream'; payload = body; } }
+    let res; try { res = await fetch(`https://${kind === 'rpc' ? 'api' : 'content'}.dropboxapi.com/2/${ep}`, { method: 'POST', headers, body: payload, cache: 'no-store' }); } catch { throw new ApiError(0, ''); }
+    if (res.status === 401 && retry) { this.access = null; return this.call(kind, ep, arg, body, false); }
+    if (!res.ok) { const d = await res.json().catch(() => null), s = (d && d.error_summary) || String(res.status); throw new ApiError(res.status === 409 ? (/not_found/.test(s) ? 404 : 409) : res.status, s); }
+    return kind === 'down' ? res.text() : res.json();
+  },
+  async list() {
+    const out = new Map(); let d;
+    try { d = await this.call('rpc', 'files/list_folder', { path: '', recursive: true, limit: 2000 }); } catch (e) { if (e.status === 404) return out; throw e; }
+    for (;;) { for (const e of d.entries) if (e['.tag'] === 'file') out.set(e.path_display.replace(/^\//, ''), e.rev); if (!d.has_more) return out; d = await this.call('rpc', 'files/list_folder/continue', { cursor: d.cursor }); }
+  },
+  read(path, ver) { return this.call('down', 'files/download', { path: 'rev:' + ver }); },
+  async write(path, text, ver) { return (await this.call('up', 'files/upload', { path: '/' + path, mode: ver ? { '.tag': 'update', update: ver } : 'add', autorename: false, mute: true, strict_conflict: true }, text)).rev; },
+  remove(path, ver) { return this.call('rpc', 'files/delete_v2', { path: '/' + path, ...(ver ? { parent_rev: ver } : {}) }); },
+};
+function errText(e) {
+  if (!(e instanceof ApiError)) return String((e && e.message) || e);
+  const who = isDbx() ? 'Dropbox' : 'GitHub';
+  if (e.status === 0) return 'Nessuna connessione a ' + who;
+  if (e.status === 401) return isDbx() ? "L'accesso a Dropbox non è più valido: collegalo di nuovo" : 'Il token non è valido o è scaduto';
+  if (e.status === 403) return 'Accesso negato: controlla i permessi del token';
+  if (e.status === 404) return 'Repository non trovato: controlla il nome e i permessi del token';
+  return who + ': ' + e.message;
+}
+const net = { online: true, running: false, again: false, lastErr: null };
+let syncTimer = null;
+const pending = () => [...files.values()].filter(r => r.dirty).length;
+function scheduleSync(ms) { clearTimeout(syncTimer); if (synced()) syncTimer = setTimeout(syncNow, ms); }
+async function syncNow() {
+  clearTimeout(syncTimer);
+  if (!synced()) return;
+  if (net.running) { net.again = true; return; }
+  net.running = true; showNet();
+  try {
+    let k = 0; do { net.again = false; await syncOnce(); } while (net.again && ++k < 4);
+    net.online = true; net.lastErr = null;
+  } catch (e) {
+    net.online = !(e instanceof ApiError && e.status === 0);
+    if (net.online) { const m = errText(e); if (m !== net.lastErr) { net.lastErr = m; console.error(e); toast(m, true); } }
+  } finally {
+    net.running = false; const soon = net.again; net.again = false; showNet();
+    scheduleSync(soon ? 1000 : net.online ? (pending() ? 5000 : 60000) : 20000);
+  }
+}
+async function syncOnce() {
+  const api = isDbx() ? dbx : gh, remote = new Map([...await api.list()].filter(([p]) => isCalFile(p) || p === SETTINGS));
+  let changed = false;
+  for (const [path, sha] of remote) {
+    if ((files.get(path) || {}).sha === sha) continue;
+    const theirs = await api.read(path, sha), r = files.get(path); // read again: it may have changed while downloading
+    if (!r || !r.dirty || r.deleted) { const n = { path, text: theirs, sha, dirty: false, deleted: false }; files.set(path, n); load(path, theirs); persist(n); changed = true; continue; }
+    if (path === SETTINGS) { let o = {}; try { o = JSON.parse(theirs); } catch {} if ((o.updated || 0) > prefs.updated) { r.text = theirs; r.dirty = false; load(path, theirs); } }
+    else {
+      let other = null; try { other = parseCal(theirs, path); } catch {}
+      if (other) { const m = mergeCal(cals.get(path.slice(10, -5)), other); cals.set(m.id, m); r.text = calText(m); r.dirty = r.text !== theirs; }
+    }
+    r.sha = sha; persist(r); changed = true;
+  }
+  for (const r of [...files.values()]) {
+    if (remote.has(r.path) || !r.sha) continue;
+    if (r.deleted || !r.dirty) { dropFile(r.path); if (isCalFile(r.path)) cals.delete(r.path.slice(10, -5)); changed = true; } // deleted on another device
+    else r.sha = null; // deleted there but changed here: it goes back
+  }
+  if (changed) { dataChanged(); refresh(); }
+  for (const r of [...files.values()].filter(x => x.dirty).sort((a, b) => a.deleted - b.deleted)) {
+    try {
+      if (r.deleted) { if (r.sha) await api.remove(r.path, r.sha); if (r.deleted) dropFile(r.path); continue; }
+      const text = r.text; r.sha = await api.write(r.path, text, r.sha); if (r.text === text) r.dirty = false; persist(r);
+    } catch (e) {
+      if (e.status === 409 || e.status === 422) { net.again = true; continue; }
+      if (e.status === 404 && r.deleted) { dropFile(r.path); continue; }
+      throw e;
+    }
+  }
+}
+// the files of this device go to a service that has just been connected (or stay here after disconnecting)
+function detachFiles() { cfg.branch = null; net.lastErr = null; net.online = true; for (const r of [...files.values()]) { if (r.deleted) dropFile(r.path); else { r.sha = null; r.dirty = true; persist(r); } } }
+if (tabs) tabs.onmessage = async e => {
+  const r = ((await store.all().catch(() => null)) || []).find(x => x.path === e.data);
+  if (r) { files.set(r.path, r); if (!r.deleted) load(r.path, r.text); else cals.delete(r.path.slice(10, -5)); } else { files.delete(e.data); if (isCalFile(e.data)) cals.delete(e.data.slice(10, -5)); }
+  dataChanged(); refresh();
+};
+
+/* =================== accent colour =================== */
+function applyAccent() {
+  const root = document.documentElement.style, hex = prefs.accent;
+  if (!hex) { for (const k of ['--accent', '--accent-fg', '--sel']) root.removeProperty(k); return; }
+  root.setProperty('--accent', hex); root.setProperty('--accent-fg', onColor(hex)); root.setProperty('--sel', `rgba(${hexRgb(hex).join(',')}, .16)`);
+}
+// ready-made colours, the user's own (shared by calendars and accent) and a free choice
+function colorPicker(cur, pickFn, withDefault = false) {
+  const box = el('div');
+  const draw = () => {
+    box.textContent = '';
+    const sw = (hex, name) => el('button', { type: 'button', class: 'sw' + (hex === cur ? ' on' : ''), style: 'background:' + (hex || '#3584e4'), title: name, 'aria-label': name, 'aria-pressed': String(hex === cur), onclick: () => { cur = hex; pickFn(hex); draw(); } }, hex ? null : 'A');
+    box.append(el('div', { class: 'swatches' }, withDefault ? sw(null, 'Predefinito') : null, COLORS.map(([n, h]) => sw(h, n))));
+    if (prefs.colors.length) box.append(el('span', { class: 'lb' }, 'I tuoi colori'), el('div', { class: 'swatches' }, prefs.colors.map(h => el('div', { class: 'swwrap' }, sw(h, h),
+      el('button', { type: 'button', class: 'x', 'aria-label': 'Togli questo colore', title: 'Togli questo colore', onclick: () => { savePrefs({ colors: prefs.colors.filter(x => x !== h) }); draw(); } }, '×')))));
+    const inp = el('input', { type: 'color', value: cur || '#3584e4', 'aria-label': 'Colore personalizzato' });
+    inp.addEventListener('change', () => { cur = inp.value.toLowerCase(); if (!COLORS.some(([, h]) => h === cur)) savePrefs({ colors: [...prefs.colors.filter(x => x !== cur), cur].slice(-20) }); pickFn(cur); draw(); });
+    box.append(el('label', { class: 'custom' }, inp, 'Colore personalizzato'));
+  };
+  draw();
+  return box;
+}
+
+/* =================== dialogs and menus =================== */
+const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const wide = () => matchMedia('(min-width: 860px)').matches;
+const closeScrim = s => { if (reduced() || s.classList.contains('closing')) return s.remove(); s.classList.add('closing'); setTimeout(() => s.remove(), wide() ? 140 : 150); };
+function ask({ title, text, body, buttons, stack = false, focus = true }) {
+  return new Promise(resolve => {
+    const was = document.activeElement, scrim = el('div', { class: 'scrim' });
+    const close = v => { document.removeEventListener('keydown', key, true); closeScrim(scrim); if (was && was.isConnected) was.focus({ preventScroll: true }); resolve(v); };
+    const key = e => {
+      if (scrim !== $$('.scrim:not(.closing)').pop()) return;
+      if (e.key === 'Escape') { e.stopPropagation(); close(null); }
+      if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); const p = $('.btns .primary', scrim); if (p) p.click(); }
+      if (e.key === 'Tab') { const f = $$('button,input,select,textarea', scrim).filter(x => !x.disabled && x.offsetParent); const a = f[0], z = f[f.length - 1]; if (e.shiftKey ? document.activeElement === a : document.activeElement === z) { e.preventDefault(); (e.shiftKey ? z : a).focus(); } }
+    };
+    scrim.append(el('div', { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': title }, el('h2', {}, title), text ? el('p', {}, text) : null, body || null,
+      el('div', { class: 'btns' + (stack ? ' stack' : '') }, buttons.map(b => el('button', { class: b.primary ? 'primary' : b.danger ? 'danger' : '', onclick: () => { if (b.check && !b.check()) return; close(b.value); } }, b.label)))));
+    scrim.closeWith = close;
+    scrim.addEventListener('click', e => { if (e.target === scrim) close(null); });
+    document.addEventListener('keydown', key, true);
+    document.body.append(scrim);
+    const f = (focus && $('input[type=text]', scrim)) || $('.btns button', scrim); if (f) { f.focus(); if (f.select) f.select(); }
+  });
+}
+const CANCEL = { label: 'Annulla', value: null };
+function openMenu(anchor, items, pos = null) {
+  const scrim = el('div', { class: 'scrim', style: 'background:transparent' }), menu = el('div', { class: 'menu', role: 'menu' });
+  const key = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } }, close = () => { document.removeEventListener('keydown', key, true); closeScrim(scrim); };
+  for (const it of items) menu.append(it === '-' ? el('hr') : el('button', { class: it.danger ? 'danger' : '', role: 'menuitem', onclick: () => { close(); it.action(); } }, it.label));
+  scrim.addEventListener('click', e => { if (e.target === scrim) close(); });
+  scrim.addEventListener('contextmenu', e => { e.preventDefault(); close(); });
+  document.addEventListener('keydown', key, true);
+  scrim.append(menu); document.body.append(scrim);
+  const rc = pos ? { left: pos.x, right: pos.x, top: pos.y, bottom: pos.y, width: 0 } : anchor.getBoundingClientRect(), w = menu.offsetWidth, h = menu.offsetHeight;
+  let left = pos ? rc.left : rc.right - w; if (left < 8) left = rc.left; left = Math.max(8, Math.min(left, innerWidth - w - 8));
+  let top = rc.bottom + 4; if (top + h > innerHeight - 8) top = Math.max(8, rc.top - h - 4);
+  Object.assign(menu.style, { left: left + 'px', top: top + 'px', transformOrigin: `${rc.left + rc.width / 2 - left}px ${top >= rc.bottom ? 0 : h}px` });
+  $('button', menu).focus({ preventScroll: true });
+}
+
+/* =================== navigation =================== */
+const state = { view: 'month', y: 0, m: 0, goal: null, cal: null, day: null };
+const PANE = { cals: '#sidebar', month: '#monthPane', list: '#listPane', day: '#dayPane', event: '#eventPane' };
+const DEPTH = { cals: 0, month: 1, list: 1, day: 2, event: 3 };
+const EASE = 'cubic-bezier(.32,.45,.25,1)';
+let motion = false, slideDone = null;
+function slide(out, into, axis, dir, clean = null) {
+  if (slideDone) slideDone();
+  const top = dir > 0 || axis === 'Y' ? into : out;
+  out.classList.add('leaving'); top.classList.add('over');
+  const o = { duration: wide() ? 290 : 470, easing: EASE, fill: 'both' }, full = `translate${axis}(100%)`, back = axis === 'X' ? 'translateX(-28%)' : 'translateY(-100%)', dark = axis === 'X' ? 'brightness(.92)' : 'none';
+  const a = out.animate([{ transform: 'none', filter: 'none' }, { transform: dir > 0 ? back : full, filter: dir > 0 ? dark : 'none' }], o);
+  const b = into.animate([{ transform: dir > 0 ? full : back, filter: dir > 0 ? 'none' : dark }, { transform: 'none', filter: 'none' }], o);
+  const done = slideDone = () => { if (slideDone !== done) return; slideDone = null; a.cancel(); b.cancel(); out.classList.remove('leaving'); top.classList.remove('over'); if (clean) clean(); };
+  b.onfinish = done;
+}
+function show(s) { // draws a view and slides it in
+  const old = { ...state };
+  if (s.view === 'cals' && wide()) s = { ...s, view: 'month' };
+  if (s.view === 'list' && !cals.has(s.cal)) s = { view: 'month' };
+  if (s.view === 'event') { if (!openEvent(s)) s = { view: 'month' }; }
+  const anim = motion && !reduced();
+  let ghost = null;
+  if (anim && wide() && old.view === 'list' && s.view === 'list' && old.cal !== s.cal) { ghost = $('#listPane').cloneNode(true); ghost.removeAttribute('id'); $$('[id]', ghost).forEach(x => x.removeAttribute('id')); $('#app').append(ghost); ghost.style.display = 'flex'; }
+  state.view = s.view;
+  if (s.cal) state.cal = s.cal;
+  if (s.day != null) state.day = s.day;
+  document.body.dataset.view = s.view;
+  refresh(s.view === 'list' && (old.view !== 'event' || old.cal !== s.cal));
+  if (!anim) return;
+  if (ghost) return slide(ghost, $('#listPane'), 'Y', listIndex(s.cal) > listIndex(old.cal) ? 1 : -1, () => ghost.remove());
+  if (old.view === s.view) return;
+  const from = $(PANE[old.view]), to = $(PANE[s.view]);
+  if (DEPTH[old.view] === DEPTH[s.view]) { if (wide()) slide(from, to, 'Y', s.view === 'list' ? 1 : -1); return; }
+  slide(from, to, 'X', DEPTH[s.view] > DEPTH[old.view] ? 1 : -1);
+}
+const listIndex = id => calendars().findIndex(c => c.id === id);
+async function go(s, replace = false) {
+  if (!await mayLeave()) return;
+  const cur = history.state && history.state.view ? history.state : null;
+  const up = !replace && cur ? true : replace && cur ? cur.up : false;
+  try { history[replace ? 'replaceState' : 'pushState']({ ...s, up }, ''); } catch {}
+  show(s);
+}
+async function back() {
+  if (!await mayLeave()) return;
+  draft = null;
+  if (history.state && history.state.up) history.back();
+  else go({ view: state.view === 'event' && state.day != null ? 'day' : state.view === 'month' || state.view === 'list' ? 'cals' : 'month', day: state.day }, true);
+}
+let popping = false;
+addEventListener('popstate', async e => {
+  const s = e.state && e.state.view ? e.state : { view: 'month' };
+  $$('.scrim:not(.closing)').forEach(x => x.closeWith ? x.closeWith(null) : closeScrim(x));
+  if (draft && draftChanged() && !popping) { // the Back gesture on an event with changes: stay here and ask first
+    const here = { ...draft.at, up: true }; history.pushState(here, '');
+    if (await mayLeave()) { draft = null; history.back(); }
+    return;
+  }
+  show(s);
+});
+$$('[data-back]').forEach(b => b.addEventListener('click', back));
+$('#toCals').addEventListener('click', back);
+
+/* =================== what each day holds =================== */
+const occCache = new Map(); // "from-to" → Map(day → [{ c, e, day }])
+let rev = 0;
+function dataChanged() { occCache.clear(); rev++; fireCache = null; }
+function eventsBetween(a, b) {
+  const key = a + '-' + b;
+  if (occCache.has(key)) return occCache.get(key);
+  const map = new Map();
+  for (const c of calendars()) if (!c.hidden) for (const e of c.events.values()) for (const d of expand(e, a, b)) { if (!map.has(d)) map.set(d, []); map.get(d).push({ c, e, day: d }); }
+  for (const l of map.values()) l.sort((x, y) => (x.e.time || '').localeCompare(y.e.time || '') || x.c.order - y.c.order || collator.compare(x.e.title, y.e.title));
+  if (occCache.size > 30) occCache.clear();
+  occCache.set(key, map);
+  return map;
+}
+const titleOf = e => e.title || 'Senza nome';
+function refresh(scroll = false) {
+  renderCals(); showNet();
+  if (state.view === 'list' && !cals.has(state.cal)) { state.view = 'month'; document.body.dataset.view = 'month'; }
+  if (state.view === 'month' || state.view === 'cals') renderMonth();
+  if (state.view === 'list') renderList(scroll);
+  if (state.view === 'day') renderDay();
+}
+function showNet() {
+  const n = pending(), txt = synced() && !net.online ? 'Offline' + (n ? ` · ${n} in attesa` : '') : '';
+  $$('.net').forEach(b => { b.textContent = txt; b.classList.toggle('hidden', !txt); });
+  $('#syncBtn').classList.toggle('hidden', !synced()); $('#syncBtn').classList.toggle('spin', net.running);
+}
+
+/* =================== calendars (sidebar) =================== */
+let calSig = '';
+function renderCals() {
+  const sig = rev + state.view + state.cal + wide();
+  if (sig === calSig) return; calSig = sig;
+  const box = $('#calList'), top = box.scrollTop; box.textContent = '';
+  const main = wide() ? ['month', 'day', 'event'].includes(state.view) && !fromList() : false;
+  box.append(el('div', { class: 'row plain' + (main ? ' on' : '') }, el('button', { class: 'name', id: 'goMonth', onclick: () => go({ view: 'month' }) }, icon('month'), el('span', {}, 'Vista mese'))), el('div', { class: 'sep' }));
+  for (const c of calendars()) {
+    const row = el('div', { class: 'row' + (c.hidden ? ' off' : '') + (wide() && c.id === state.cal && (state.view === 'list' || fromList()) ? ' on' : ''), style: tint(c.color), 'data-cal': c.id },
+      el('button', { class: 'tick', role: 'checkbox', 'aria-checked': String(!c.hidden), 'aria-label': `Mostra ${c.name}`, title: c.hidden ? 'Mostra' : 'Nascondi', onclick: () => toggleHidden(c.id) }, el('span', { class: 'box' }, icon('check'))),
+      el('button', { class: 'name', onclick: () => go({ view: 'list', cal: c.id }) }, el('span', {}, c.name)),
+      el('button', { class: 'bell', 'aria-pressed': String(!c.muted), 'aria-label': `Notifiche di ${c.name}: ${c.muted ? 'disattivate' : 'attive'}`, title: c.muted ? 'Attiva le notifiche' : 'Disattiva le notifiche', onclick: () => { const on = cals.get(c.id).muted; saveMeta(cals.get(c.id), { muted: !on }); refresh(); toast(`${c.name}: notifiche ${on ? 'attive' : 'disattivate'}`); } }, icon('bell')));
+    row.addEventListener('contextmenu', e => { e.preventDefault(); if (!matchMedia('(pointer: coarse)').matches) openMenu(row, calMenu(c.id), { x: e.clientX, y: e.clientY }); });
+    box.append(row);
+  }
+  box.append(el('button', { class: 'add', onclick: createCal }, icon('plus'), 'Nuovo calendario'));
+  box.scrollTop = top;
+}
+const fromList = () => (state.view === 'event' && draft && draft.from === 'list');
+async function toggleHidden(id) {
+  const c = cals.get(id), hide = !c.hidden;
+  saveMeta(c, { hidden: hide }); refresh();
+  if (hide && !c.muted) {
+    const v = await ask({ title: `“${c.name}” è nascosto`, text: 'Disattivare anche le notifiche di questo calendario?', buttons: [{ label: 'Lasciale attive', value: null }, { label: 'Disattiva', value: 'off', primary: true }] });
+    if (v && cals.has(id)) { saveMeta(cals.get(id), { muted: true }); refresh(); }
+  } else if (!hide && c.muted) {
+    const v = await ask({ title: `“${c.name}” è di nuovo visibile`, text: 'Le sue notifiche sono disattivate. Riattivarle?', buttons: [{ label: 'No', value: null }, { label: 'Riattiva', value: 'on', primary: true }] });
+    if (v && cals.has(id)) { saveMeta(cals.get(id), { muted: false }); refresh(); }
+  }
+}
+async function calDialog(title, name, color, label) {
+  const inp = el('input', { type: 'text', value: name, maxlength: 80, autocomplete: 'off' });
+  const ok = await ask({ title, body: el('div', {}, el('label', { class: 'lb' }, 'Nome', inp), el('span', { class: 'lb' }, 'Colore'), colorPicker(color, h => { color = h; })),
+    buttons: [CANCEL, { label, value: 'ok', primary: true, check: () => { if (inp.value.trim()) return true; inp.focus(); toast('Scrivi il nome del calendario', true); return false; } }] });
+  return ok ? { name: inp.value.trim(), color } : null;
+}
+async function createCal() {
+  const r = await calDialog('Nuovo calendario', '', newCal('').color, 'Crea');
+  if (r) { saveCal(newCal(r.name, r.color)); refresh(); }
+}
+function calMenu(id) {
+  const c = cals.get(id), list = calendars(), i = list.indexOf(c);
+  const move = k => { list.splice(i, 1); list.splice(i + k, 0, c); list.forEach((x, n) => { if (x.order !== n + 1) saveMeta(x, { order: n + 1 }); }); refresh(); };
+  return [
+    { label: 'Nome e colore…', action: async () => { const r = await calDialog('Nome e colore', c.name, c.color, 'Salva'); if (r && cals.has(id)) { saveMeta(cals.get(id), r); refresh(); } } },
+    ...(i > 0 ? [{ label: 'Sposta su', action: () => move(-1) }] : []), ...(i < list.length - 1 ? [{ label: 'Sposta giù', action: () => move(1) }] : []), '-',
+    { label: 'Importa in questo calendario…', action: () => pickFiles(id) }, { label: 'Esporta…', action: () => exportDialog([id]) }, '-',
+    { label: 'Elimina il calendario…', danger: true, action: async () => {
+      const ok = await ask({ title: `Eliminare “${c.name}”?`, text: (c.events.size ? `Verranno eliminati anche i suoi ${plural(c.events.size, 'evento', 'eventi')}. ` : '') + 'Non si può annullare: se vuoi conservarlo, prima esportalo.', buttons: [CANCEL, { label: 'Elimina', value: 'ok', danger: true }] });
+      if (!ok || !cals.has(id)) return;
+      const open = state.view === 'list' && state.cal === id;
+      removeCal(cals.get(id)); if (open) go({ view: 'month' }, true); else refresh();
+    } },
+  ];
+}
+$('#listMenu').addEventListener('click', e => openMenu(e.currentTarget, calMenu(state.cal)));
+$('#libBtn').addEventListener('click', e => openMenu(e.currentTarget, [{ label: 'Nuovo calendario…', action: createCal }, '-', { label: 'Importa calendari…', action: () => pickFiles() }, { label: 'Esporta calendari…', action: () => exportDialog(calendars().map(c => c.id)) }]));
+$('#syncBtn').addEventListener('click', () => { net.lastErr = null; syncNow(); });
+
+/* =================== month =================== */
+['lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato', 'domenica'].forEach(d => $('#wdays').append(el('span', { 'aria-label': d }, cap(d.slice(0, 3)))));
+const shift = (y, m, k) => { const n = y * 12 + m - 1 + k; return { y: Math.floor(n / 12), m: n % 12 + 1 }; };
+function buildMonth(y, m) {
+  const first = ymd(y, m, 1), a = first - wdOf(first) + 1, last = first + dim(y, m) - 1, b = last + 7 - wdOf(last), map = eventsBetween(a, b), t = today(), big = wide();
+  const rows = (b - a + 1) / 7, H = $('#months').clientHeight, room = Math.max(0, Math.floor((H / rows - 38) / 21));
+  const box = el('div', { class: 'month', 'data-m': `${y}-${m}` });
+  for (let d = a; d <= b; d++) {
+    const P = parts(d), evs = map.get(d) || [];
+    const cell = el('button', { class: 'cell' + (P.m !== m ? ' out' : '') + (d === t ? ' today' : '') + (wdOf(d) === 7 ? ' sun' : '') + (d === state.goal ? ' goal' : ''), 'data-d': d, 'aria-label': `${longDate(d)}${evs.length ? ', ' + plural(evs.length, 'evento', 'eventi') : ''}`, onclick: () => openDay(d) }, el('span', { class: 'num' }, P.d));
+    if (evs.length && big) {
+      const n = evs.length <= room ? evs.length : Math.max(0, room - 1);
+      const chips = evs.slice(0, n).map(({ c, e }) => el('span', { class: 'chip' + (e.time ? '' : ' full'), style: tint(c.color), title: titleOf(e) }, e.time ? el('b', {}, e.time) : null, titleOf(e)));
+      cell.append(el('span', { class: 'chips' }, chips, n < evs.length ? el('span', { class: 'more' }, n ? '+' + (evs.length - n) : plural(evs.length, 'evento', 'eventi')) : null));
+    } else if (evs.length) {
+      const cols = [...new Set(evs.map(x => x.c.color))], dots = cols.length >= Math.min(evs.length, 4) ? cols : evs.map(x => x.c.color);
+      cell.append(el('span', { class: 'dots' }, dots.slice(0, 4).map(h => el('i', { style: '--c:' + h }))));
+    }
+    box.append(cell);
+  }
+  return box;
+}
+let monthAnim = null;
+function monthTitle() { const b = $('#monthTitle'); b.textContent = `${cap(MONTHS[state.m - 1])} ${state.y}`; b.append(icon('down')); }
+function renderMonth() { if (monthAnim) monthAnim(); if (drag) return; monthTitle(); $('#months').replaceChildren(buildMonth(state.y, state.m)); }
+// goes to another month, sliding sideways; x = where the finger left the page
+function toMonth(y, m, x = 0, next = null) {
+  if (monthAnim) monthAnim();
+  const dir = Math.sign(y * 12 + m - state.y * 12 - state.m);
+  if (!dir) return renderMonth();
+  const box = $('#months'), old = box.firstElementChild;
+  state.y = y; state.m = m; monthTitle();
+  const neu = next || buildMonth(y, m);
+  if (!motion || reduced() || !old || !box.clientWidth) { box.replaceChildren(neu); return; }
+  if (!next) box.append(neu);
+  const w = box.clientWidth, o = { duration: Math.max(160, (wide() ? 290 : 470) * (1 - Math.abs(x) / w * .6)), easing: EASE, fill: 'both' };
+  const a = old.animate([{ transform: `translateX(${x}px)` }, { transform: `translateX(${-dir * w}px)` }], o);
+  const b = neu.animate([{ transform: `translateX(${x + dir * w}px)` }, { transform: 'none' }], o);
+  const done = monthAnim = () => { if (monthAnim !== done) return; monthAnim = null; a.cancel(); b.cancel(); neu.style.transform = ''; box.replaceChildren(neu); };
+  b.onfinish = done;
+}
+const step = k => { state.goal = null; const n = shift(state.y, state.m, k); toMonth(n.y, n.m); };
+$('#prevM').addEventListener('click', () => step(-1));
+$('#nextM').addEventListener('click', () => step(1));
+function jump(day, mark = true) { state.goal = mark ? day : null; const P = parts(day); if (P.y === state.y && P.m === state.m) renderMonth(); else toMonth(P.y, P.m); }
+$('#todayBtn').addEventListener('click', () => jump(today(), false));
+// swipe: the page follows the finger, with the next month beside it
+let drag = null;
+const mbox = $('#months');
+mbox.addEventListener('touchstart', e => { if (e.touches.length !== 1) return; if (monthAnim) monthAnim(); drag = null; mbox._t = { x: e.touches[0].clientX, y: e.touches[0].clientY, at: e.timeStamp }; }, { passive: true });
+mbox.addEventListener('touchmove', e => {
+  const t = mbox._t; if (!t) return;
+  const dx = e.touches[0].clientX - t.x, dy = e.touches[0].clientY - t.y;
+  if (!drag) { if (Math.abs(dx) < 10) return; if (Math.abs(dy) > Math.abs(dx)) { mbox._t = null; return; } drag = { cur: mbox.firstElementChild, side: {}, w: mbox.clientWidth }; }
+  e.preventDefault();
+  drag.x = dx;
+  const k = dx < 0 ? 1 : -1;
+  if (!drag.side[k]) { const n = shift(state.y, state.m, k); drag.side[k] = Object.assign(buildMonth(n.y, n.m), { _m: n }); mbox.append(drag.side[k]); }
+  drag.cur.style.transform = `translateX(${dx}px)`;
+  for (const q of [1, -1]) if (drag.side[q]) drag.side[q].style.transform = `translateX(${dx + q * drag.w}px)`;
+}, { passive: false });
+const endSwipe = e => {
+  const t = mbox._t, d = drag; mbox._t = null; drag = null;
+  if (!d) return;
+  const k = d.x < 0 ? 1 : -1, fast = Math.abs(d.x) / Math.max(1, e.timeStamp - t.at) > .35, pass = e.type === 'touchend' && (Math.abs(d.x) > d.w * .3 || (fast && Math.abs(d.x) > 24));
+  d.cur.style.transform = ''; if (d.side[-k]) d.side[-k].remove();
+  if (pass) { state.goal = null; toMonth(d.side[k]._m.y, d.side[k]._m.m, d.x, d.side[k]); return; }
+  if (!reduced()) { const o = { duration: 200, easing: EASE }; d.cur.animate([{ transform: `translateX(${d.x}px)` }, { transform: 'none' }], o); d.side[k].animate([{ transform: `translateX(${d.x + k * d.w}px)` }, { transform: `translateX(${k * d.w}px)` }], o).onfinish = () => d.side[k].remove(); } else d.side[k].remove();
+};
+mbox.addEventListener('touchend', endSwipe); mbox.addEventListener('touchcancel', endSwipe);
+new ResizeObserver(() => { if (state.view === 'month' || state.view === 'cals') renderMonth(); }).observe(mbox);
+
+// the date chooser: year and month with a few taps, or a date typed in full
+$('#monthTitle').addEventListener('click', async () => {
+  let y = state.y, res = null;
+  const yi = el('input', { type: 'text', inputmode: 'numeric', maxlength: 4, value: y, 'aria-label': 'Anno' }), grid = el('div', { class: 'mgrid' });
+  const di = el('input', { type: 'text', id: 'dateIn', inputmode: 'numeric', placeholder: 'gg/mm/aaaa', autocomplete: 'off' });
+  const draw = () => { const T = parts(today()); grid.replaceChildren(...MONTHS.map((n, i) => el('button', { class: (y === state.y && i + 1 === state.m ? 'on' : '') + (y === T.y && i + 1 === T.m ? ' cur' : ''), onclick: () => { res = { y, m: i + 1 }; done(); } }, cap(n)))); };
+  const done = () => $$('.scrim').pop().closeWith('ok');
+  const setY = v => { y = Math.min(2999, Math.max(1900, v)); yi.value = y; draw(); };
+  yi.addEventListener('input', () => { const v = +yi.value; if (v >= 1900 && v <= 2999) { y = v; draw(); } });
+  di.addEventListener('input', e => { if (e.inputType && e.inputType.startsWith('delete')) return; const raw = di.value; if (/^\d+$/.test(raw) || /^\d\d\/\d{3,}$/.test(raw)) { const n = raw.replace(/\D/g, '').slice(0, 8); di.value = n.length > 4 ? `${n.slice(0, 2)}/${n.slice(2, 4)}/${n.slice(4)}` : n.length > 2 ? `${n.slice(0, 2)}/${n.slice(2)}` : n; } });
+  draw();
+  const v = await ask({ title: 'Vai a una data', focus: false, body: el('div', {}, el('div', { class: 'cols yr', style: 'margin-top:12px' },
+    el('button', { class: 'icon-btn fix', 'aria-label': 'Anno precedente', onclick: () => setY(y - 1) }, icon('left')), yi, el('button', { class: 'icon-btn fix', 'aria-label': 'Anno successivo', onclick: () => setY(y + 1) }, icon('right'))), grid,
+    el('label', { class: 'lb' }, 'Oppure scrivi una data', di)),
+  buttons: [CANCEL, { label: 'Vai', value: 'ok', primary: true, check: () => {
+    if (!di.value.trim()) { res = { y, m: state.m }; return true; }
+    const m = di.value.trim().match(/^(\d{1,2})[/.\- ](\d{1,2})[/.\- ](\d{4})$/);
+    if (!m || +m[3] < 1900 || +m[3] > 2999 || +m[2] < 1 || +m[2] > 12 || +m[1] < 1 || +m[1] > dim(+m[3], +m[2])) { toast('Data non valida: scrivila come 14/03/2031', true); di.focus(); return false; }
+    res = { day: ymd(+m[3], +m[2], +m[1]) }; return true;
+  } }] });
+  if (!v || !res) return;
+  if (res.day != null) jump(res.day); else { state.goal = null; toMonth(res.y, res.m); }
+});
+
+/* =================== day and calendar lists =================== */
+function evRow(c, e, day, sub, from) {
+  return el('button', { class: 'ev' + (from === 'list' && day < today() ? ' past' : ''), style: '--c:' + c.color, onclick: () => go({ view: 'event', cal: c.id, id: e.id, day, from }) },
+    el('span', { class: 'tx' }, el('span', { class: 'tt', style: 'display:block' }, titleOf(e)), el('span', { class: 'sb', style: 'display:block' }, sub)),
+    el('span', { class: 'ic' }, e.rrule ? icon('repeat') : null, e.notify ? el('span', { class: 'nb' + (c.muted ? '' : ' on'), title: c.muted ? 'Notifiche del calendario disattivate' : 'Notifica attiva' }, icon('bell')) : null));
+}
+const openDay = d => { state.goal = null; go({ view: 'day', day: d }); };
+function renderDay() {
+  const d = state.day, body = $('#dayBody'), top = body.scrollTop;
+  $('#dayTitle').textContent = cap(longDate(d)) + (d === today() ? ' · oggi' : '');
+  const evs = eventsBetween(d, d).get(d) || [];
+  body.replaceChildren(...(evs.length ? evs.map(({ c, e }) => evRow(c, e, d, `${e.time || 'Tutto il giorno'} · ${c.name}`, 'day')) : [el('div', { class: 'empty' }, 'Nessun evento in questo giorno')]));
+  body.scrollTop = top;
+}
+function renderList(toNow) {
+  const c = cals.get(state.cal), body = $('#listBody'), t = today(), top = body.scrollTop;
+  $('#listTitle').textContent = c.name;
+  const rows = evList(c).map(e => { const n = nextOcc(e, t); return { e, day: n != null ? n : prevOcc(e, t) }; }).filter(r => r.day != null)
+    .sort((a, b) => a.day - b.day || (a.e.time || '').localeCompare(b.e.time || '') || collator.compare(a.e.title, b.e.title));
+  if (!rows.length) { body.replaceChildren(el('div', { class: 'empty' }, 'Questo calendario è ancora vuoto')); return; }
+  const out = []; let mo = '', now = null;
+  for (const { e, day } of rows) {
+    if (!now && day >= t) { now = el('div', { class: 'now' }, 'Da oggi'); if (out.length) out.push(now); mo = ''; }
+    const P = parts(day), k = `${MONTHS[P.m - 1]} ${P.y}`;
+    if (k !== mo) { mo = k; out.push(el('h2', {}, cap(k))); }
+    const when = `${WDAYS[wdOf(day)].slice(0, 3)} ${P.d}${e.rrule ? ' ' + MONTHS[P.m - 1].slice(0, 3) : ''}${e.time ? ', ' + e.time : ''}`;
+    out.push(evRow(c, e, day, e.rrule ? `${ruleText(e)} · ${day >= t ? 'prossimo' : 'ultimo'}: ${when}` : cap(when), 'list'));
+  }
+  if (!now) { now = el('div', { class: 'now' }, 'Nessun evento da oggi in poi'); out.push(now); }
+  body.replaceChildren(...out);
+  if (toNow) body.scrollTop = now.isConnected ? Math.max(0, now.offsetTop - (now.nextSibling ? 8 : body.clientHeight - 80)) : 0; else body.scrollTop = top;
+}
+const firstCal = () => { const id = LS.get('lastCal', null); const c = cals.get(id); return (c && !c.hidden ? c : calendars().find(x => !x.hidden) || calendars()[0]); };
+async function newEvent(day, c, from) {
+  if (!c) { await createCal(); c = calendars()[0]; if (!c) return; }
+  go({ view: 'event', cal: c.id, id: null, day, from });
+}
+$('#dayAdd').addEventListener('click', () => newEvent(state.day, firstCal(), 'day'));
+$('#listAdd').addEventListener('click', () => newEvent(today(), cals.get(state.cal), 'list'));
+
+/* =================== event =================== */
+// draft: { orig, cal (where it is), day (the occurrence opened), v: values in the form, start: their first state }
+let draft = null;
+function openEvent(s) {
+  const c = cals.get(s.cal), e = s.id ? c && c.events.get(s.id) : null;
+  if (!c || (s.id && !e) || s.day == null) return false;
+  const h = new Date().getHours(), time = p2(h < 23 ? h + 1 : 9) + ':00', date = iso(s.day);
+  const v = e ? { title: e.title, cal: c.id, notes: e.notes, date, allday: !e.time, time: e.time || time, on: !!e.notify, notify: e.notify || e.time || '09:00', alerts: e.alerts.map(a => ({ ...a })), base: e.base }
+    : { title: '', cal: c.id, notes: '', date, allday: false, time, on: true, notify: time, alerts: [], base: 'event' };
+  v.rep = e && e.rrule ? ruleToForm(e.rrule, date) || { freq: 'x', rule: withUntil(e.rrule, null), until: parseRule(e.rrule).until != null ? iso(parseRule(e.rrule).until) : null } : null;
+  draft = { orig: e, cal: c.id, day: s.day, from: s.from, at: { ...s }, v, start: '' };
+  draft.start = JSON.stringify(v);
+  renderEvent();
+  return true;
+}
+const draftChanged = () => draft && JSON.stringify(draft.v) !== draft.start;
+async function mayLeave() {
+  if (state.view !== 'event' || !draftChanged()) return true;
+  const a = await ask({ title: draft.orig ? 'Salvare le modifiche?' : "Salvare l'evento?", buttons: [{ label: 'Continua a modificare', value: null }, { label: 'Non salvare', value: 'no' }, { label: 'Salva', value: 'yes', primary: true }] });
+  if (a === 'no') { draft = null; return true; }
+  return a === 'yes' ? commitEvent() : false;
+}
+function seg(items, cur, fn, label) { return el('div', { class: 'seg', role: 'group', 'aria-label': label }, items.map(([k, t]) => el('button', { type: 'button', 'aria-pressed': String(k === cur), onclick: () => fn(k) }, t))); }
+function sel(items, cur, fn, label) { const s = el('select', { 'aria-label': label }, items.map(([k, t]) => el('option', { value: k }, t))); s.value = cur; s.addEventListener('change', () => fn(s.value)); return s; }
+function ruleOf(v) { return !v.rep ? null : v.rep.freq === 'x' ? withUntil(v.rep.rule, v.rep.until ? dn(v.rep.until) : null) : formToRule(v.rep, v.date); }
+const draftEvent = v => cleanEvent({ id: 'x', title: v.title.trim(), date: v.date, time: v.allday ? null : v.time, notes: v.notes.trim(), rrule: ruleOf(v), notify: v.on ? v.notify : null, alerts: v.on ? v.alerts : [], base: v.base });
+// the day the event really starts: the first one, from the date chosen, that fits the rule
+const realStart = v => { const e = draftEvent(v); return e && e.rrule ? nextOcc(e, dn(v.date)) : dn(v.date); };
+function renderEvent() {
+  const v = draft.v, body = $('#evBody');
+  $('#evHead').textContent = draft.orig ? 'Evento' : 'Nuovo evento';
+  const title = el('input', { type: 'text', id: 'evTitle', value: v.title, placeholder: "Nome dell'evento", 'aria-label': "Nome dell'evento", autocomplete: 'off', maxlength: 300, enterkeyhint: 'done', oninput: () => { v.title = title.value; check(); }, onkeydown: e => { if (e.key === 'Enter') title.blur(); } });
+  const notes = el('textarea', { id: 'evNotes', value: v.notes, 'aria-label': 'Note', oninput: () => { v.notes = notes.value; grow(); check(); } });
+  const grow = () => { const s = body.scrollTop; notes.style.height = 'auto'; notes.style.height = notes.scrollHeight + 2 + 'px'; body.scrollTop = s; };
+  const cbox = el('div', { class: 'colsel' }), pickCal = sel(calendars().map(c => [c.id, c.name]), v.cal, k => { v.cal = k; color(); check(); }, 'Calendario'), color = () => cbox.setAttribute('style', '--c:' + cals.get(v.cal).color);
+  cbox.append(pickCal); color();
+  const when = el('div'), rep = el('div'), bell = el('div');
+  const drawWhen = () => when.replaceChildren(
+    seg([['t', "Orario dell'evento"], ['a', 'Tutto il giorno']], v.allday ? 'a' : 't', k => {
+      if (v.allday === (k === 'a')) return;
+      v.allday = k === 'a'; if (v.allday) v.notify = '09:00'; else v.notify = v.time; // a fresh start for the notification time, which can be changed below
+      drawWhen(); drawBell(); check();
+    }, 'Tipo di evento'),
+    el('div', { class: 'cols', style: 'margin-top:12px' }, dateInput(v.date, d => { followDate(d); drawRep(); drawBell(); check(); }, 'Data', 'evDate'), v.allday ? null : timeInput(v.time, x => { if (v.notify === v.time) v.notify = x; v.time = x; drawBell(); check(); }, "Ora dell'evento", 'evTime')));
+  // the weekday (and "first Monday") of the rule follow the date, unless they had been chosen otherwise
+  const followDate = d => { const o = formDefaults(v.date), n = formDefaults(d), f = v.rep; v.date = d; if (!f || f.freq === 'x') return; if (sameSet(f.days, o.days)) f.days = n.days; if (f.pos === o.pos && f.wd === o.wd) { f.pos = n.pos; f.wd = n.wd; } };
+  const drawRep = () => {
+    const f = v.rep, redo = () => { drawRep(); drawBell(); check(); }, kids = [el('h3', {}, 'Ripetizione')];
+    kids.push(sel([['', 'Mai'], ['d', 'Ogni giorno'], ['w', 'Ogni settimana'], ['m', 'Ogni mese'], ['y', 'Ogni anno'], ...(f && f.freq === 'x' ? [['x', 'Regola personalizzata (importata)']] : [])], f ? f.freq : '', k => { v.rep = k === '' ? null : k === 'x' ? f : { ...formDefaults(v.date), n: 1, until: f ? f.until : null, freq: k }; redo(); }, 'Ripetizione'));
+    if (f && f.freq !== 'x') {
+      const u = { d: ['giorno', 'giorni'], w: ['settimana', 'settimane'], m: ['mese', 'mesi'], y: ['anno', 'anni'] }[f.freq];
+      const n = el('input', { type: 'number', min: 1, max: 999, value: f.n, inputmode: 'numeric', 'aria-label': 'Ogni quanto', onchange: () => { f.n = Math.min(999, Math.max(1, parseInt(n.value, 10) || 1)); redo(); } });
+      kids.push(el('div', { class: 'cols', style: 'margin-top:10px' }, el('span', { class: 'fix' }, 'Ogni'), n, el('span', {}, u[f.n === 1 ? 0 : 1])));
+      if (f.freq === 'w') kids.push(el('div', { class: 'wdpick' }, WDAYS.slice(1).map((d, i) => el('button', { type: 'button', 'aria-label': d, 'aria-pressed': String(f.days.includes(i + 1)), onclick: () => { const on = f.days.includes(i + 1); if (on && f.days.length === 1) return; f.days = on ? f.days.filter(x => x !== i + 1) : [...f.days, i + 1].sort(); redo(); } }, cap(d.slice(0, 3))))));
+      if (f.freq === 'm' || f.freq === 'y') {
+        const D = parts(dn(v.date)), mo = f.freq === 'y' ? ' di ' + MONTHS[D.m - 1] : '';
+        kids.push(el('div', { style: 'margin-top:10px' }, sel([['day', f.freq === 'y' ? `Il ${D.d} ${MONTHS[D.m - 1]}` : `Il giorno ${D.d}`], ['last', "L'ultimo giorno" + (mo || ' del mese')], ['pos', 'Un giorno della settimana preciso' + (f.freq === 'y' ? mo : '')]], f.mode, k => { f.mode = k; redo(); }, 'Quale giorno')));
+        if (f.mode === 'pos') {
+          const fem = f.wd === 7;
+          kids.push(el('div', { class: 'cols', style: 'margin-top:10px' }, sel([1, 2, 3, 4, -1].map(p => [p, cap(ordWord(p, fem))]), f.pos, k => { f.pos = +k; redo(); }, 'Quale'),
+            sel([...WDAYS.slice(1).map((d, i) => [i + 1, d]), ['wk', 'giorno lavorativo']], f.wd, k => { f.wd = k === 'wk' ? k : +k; redo(); }, 'Giorno della settimana')));
+        }
+        if (f.mode === 'day' && (f.freq === 'm' ? D.d > 28 : D.m === 2 && D.d === 29)) kids.push(el('p', { class: 'hint' }, f.freq === 'm' ? `I mesi che non hanno il giorno ${D.d} vengono saltati. Per averlo ogni mese scegli «L'ultimo giorno del mese».` : 'Cade solo negli anni bisestili.'));
+      }
+    }
+    if (f) {
+      kids.push(el('span', { class: 'lb' }, 'Fine della ripetizione'), seg([['n', 'Mai'], ['d', 'In una data']], f.until ? 'd' : 'n', k => { if ((k === 'd') === !!f.until) return; f.until = k === 'd' ? iso(ymd(parts(dn(v.date)).y + 1, parts(dn(v.date)).m, parts(dn(v.date)).d)) : null; redo(); }, 'Fine della ripetizione'));
+      if (f.until) kids.push(el('div', { style: 'margin-top:10px' }, dateInput(f.until, d => { f.until = d; redo(); }, 'Ultimo giorno possibile', 'evUntil')));
+      const s = realStart(v);
+      kids.push(el('p', { class: 'hint', id: 'repText' }, s == null ? 'Con queste scelte l’evento non cade mai: controlla la data di fine.' : ruleText({ date: iso(s), rrule: ruleOf(v) }) + '.' + (s !== dn(v.date) ? ` La prima volta sarà ${longDate(s)}.` : '')));
+    }
+    rep.replaceChildren(...kids);
+  };
+  const drawBell = () => {
+    const kids = [el('button', { type: 'button', class: 'switch', id: 'evOn', role: 'checkbox', 'aria-checked': String(v.on), onclick: () => { v.on = !v.on; drawBell(); check(); } }, el('span', {}, 'Notifica'), el('i'))];
+    if (v.on) {
+      const s = realStart(v), day = s == null ? dn(v.date) : s, e = draftEvent(v), past = ts => ts <= Date.now();
+      kids.push(el('div', { class: 'cols', style: 'margin-top:10px' }, el('span', {}, 'Orario della notifica'), timeInput(v.notify, x => { v.notify = x; drawBell(); check(); }, 'Orario della notifica', 'evNotify')));
+      if (v.alerts.length) kids.push(el('span', { class: 'lb' }, 'Avvisi precedenti'));
+      if (v.alerts.length && !v.allday && v.notify !== v.time) kids.push(el('p', { class: 'hint', style: 'margin:0 0 6px' }, 'Conta gli avvisi da:'), seg([['event', `Ora dell'evento (${v.time})`], ['notify', `Notifica (${v.notify})`]], v.base, k => { v.base = k; drawBell(); check(); }, 'Conta gli avvisi da'));
+      v.alerts.forEach((a, i) => {
+        const line = el('p', { class: 'when' });
+        const tell = () => { const ts = alertTime({ ...e, alerts: v.alerts }, day, a), d = new Date(ts); line.textContent = `${cap(longDate(ymd(d.getFullYear(), d.getMonth() + 1, d.getDate())))}, ${p2(d.getHours())}:${p2(d.getMinutes())}${past(ts) ? ' (già passato)' : ''}`; };
+        const n = el('input', { type: 'number', min: 1, max: 999, value: a.n, inputmode: 'numeric', 'aria-label': `Avviso ${i + 1}: quanto prima`, oninput: () => { const x = parseInt(n.value, 10); if (x > 0 && x < 1000) { a.n = x; tell(); check(); } }, onchange: () => { n.value = a.n; drawBell(); } });
+        tell();
+        kids.push(el('div', { class: 'alert' }, el('div', { class: 'cols' }, n, sel(Object.entries(UNITS).map(([k, u]) => [k, u[a.n === 1 ? 0 : 1]]), a.u, k => { a.u = k; drawBell(); check(); }, 'Unità di tempo'), el('span', { class: 'fix' }, 'prima'),
+          el('button', { type: 'button', class: 'icon-btn fix', 'aria-label': 'Togli questo avviso', title: 'Togli', onclick: () => { v.alerts.splice(i, 1); drawBell(); check(); } }, icon('x'))), line));
+      });
+      if (v.alerts.length < 5) kids.push(el('button', { type: 'button', class: 'add', id: 'addAlert', onclick: () => { const std = [[10, 'm'], [1, 'h'], [1, 'd'], [2, 'd'], [1, 'w']].find(([n, u]) => !v.alerts.some(a => a.n === n && a.u === u)) || [1, 'h']; v.alerts.push({ n: std[0], u: std[1] }); drawBell(); check(); } }, icon('plus'), 'Aggiungi un avviso prima'));
+      if (cals.get(v.cal).muted) kids.push(el('p', { class: 'hint' }, 'Le notifiche di questo calendario sono disattivate (campanella grigia).'));
+    }
+    bell.replaceChildren(...kids);
+  };
+  const check = () => { $('#evSave').disabled = !!draft.orig && !draftChanged(); };
+  drawWhen(); drawRep(); drawBell();
+  body.replaceChildren(el('div', { class: 'form' },
+    el('div', { class: 'group' }, title, el('span', { class: 'lb' }, 'Calendario'), cbox), el('div', { class: 'group' }, when), el('div', { class: 'group' }, rep), el('div', { class: 'group' }, bell),
+    el('div', { class: 'group' }, el('h3', {}, 'Note'), notes), draft.orig ? el('button', { type: 'button', class: 'del', id: 'evDel', onclick: deleteEvent }, "Elimina l'evento") : null));
+  body.scrollTop = 0; check(); setTimeout(grow); requestAnimationFrame(grow);
+  if (!draft.orig && wide()) setTimeout(() => title.focus({ preventScroll: true }), 320);
+}
+function dateInput(val, fn, label, id) { const i = el('input', { type: 'date', id, value: val, min: '1900-01-01', max: '2999-12-31', 'aria-label': label, onchange: () => { if (isIso(i.value) && i.value >= '1900' && i.value < '3000') fn(i.value); else i.value = val; } }); return i; }
+function timeInput(val, fn, label, id) { const i = el('input', { type: 'time', id, value: val, 'aria-label': label, onchange: () => { if (isTime(i.value)) fn(i.value); else i.value = val; } }); return i; }
+
+// which of the repeated days a change is for: 'one', 'next' (this and the following), 'all', or null
+function askScope(what, e, day, canOne) {
+  const first = nextOcc({ ...e, ex: [] }, 0) === day || prevOcc(e, day) == null;
+  const b = [];
+  if (canOne) b.push({ label: 'Solo questo', value: 'one' });
+  if (!first) b.push({ label: 'Questo e i successivi', value: 'next' });
+  b.push({ label: 'Tutti', value: 'all' }, CANCEL);
+  if (b.length === 2) return Promise.resolve('all');
+  return ask({ title: what, text: `${longDate(day)} · ${ruleText(e)}`.replace(/^./, x => x.toUpperCase()), stack: true, buttons: b });
+}
+// ends a repeated event the day before; nothing is left if no day remains
+function cutBefore(c, e, day) { const x = { ...e, rrule: withUntil(e.rrule, day - 1), ex: e.ex.filter(d => dn(d) < day) }; if (prevOcc(x, day) == null) dropEvent(c, e.id); else putEvents(c, [x]); }
+function skipDay(c, e, day) { const x = { ...e, ex: [...new Set([...e.ex, iso(day)])].sort() }; if (nextOcc(x, dn(x.date)) == null) dropEvent(c, e.id); else putEvents(c, [x]); }
+async function commitEvent() {
+  const d = draft, v = d.v;
+  document.activeElement && document.activeElement.blur();
+  if (!v.title.trim()) { toast("Scrivi il nome dell'evento", true); $('#evTitle').focus(); return false; }
+  const s = realStart(v);
+  if (s == null) { toast('Con questa ripetizione l’evento non cade mai: controlla la data di fine', true); return false; }
+  const target = cals.get(v.cal), from = cals.get(d.cal), orig = d.orig && from && from.events.get(d.orig.id);
+  if (!target) { toast('Quel calendario non esiste più: scegline un altro', true); return false; }
+  const neu = { ...draftEvent(v), date: iso(s) };
+  if (!orig || !orig.rrule) {
+    const id = orig ? orig.id : uid();
+    if (orig && from !== target) dropEvent(from, id);
+    putEvents(target, [{ ...neu, id }]);
+  } else {
+    const w = JSON.parse(d.start), sameRule = JSON.stringify(w.rep) === JSON.stringify(v.rep);
+    const scope = await askScope('Cosa vuoi modificare?', orig, d.day, sameRule);
+    if (!scope) return false;
+    if (scope === 'one') { skipDay(from, orig, d.day); putEvents(target, [{ ...neu, date: v.date, rrule: null, ex: [], id: uid() }]); }
+    else if (scope === 'next') {
+      cutBefore(from, orig, d.day);
+      const move = dn(v.date) - d.day;
+      putEvents(target, [{ ...neu, id: uid(), ex: neu.rrule ? orig.ex.map(dn).filter(x => x > d.day).map(x => iso(x + move)) : [] }]);
+    } else {
+      // everything: the first day moves by as much as the day that was opened
+      const move = dn(v.date) - d.day, start = { ...neu, date: iso(dn(orig.date) + move) };
+      if (neu.rrule) {
+        if (v.rep.freq !== 'x' && !sameRule || move) start.rrule = v.rep.freq === 'x' ? neu.rrule : formToRule(v.rep, v.date);
+        const f = nextOcc({ ...start, ex: [] }, dn(start.date)); start.date = iso(f == null ? s : f); start.ex = orig.ex.map(x => iso(dn(x) + move));
+      } else start.date = v.date; // no longer repeated: the day that was opened stays
+      if (from !== target) dropEvent(from, orig.id);
+      putEvents(target, [{ ...start, id: orig.id }]);
+    }
+  }
+  LS.set('lastCal', target.id);
+  draft = null;
+  if (target.hidden) toast(`Salvato in “${target.name}”, che ora è nascosto`);
+  return true;
+}
+async function closeEvent() { popping = true; draft = null; if (history.state && history.state.up) history.back(); else await go({ view: 'month' }, true); setTimeout(() => { popping = false; }, 50); }
+$('#evSave').addEventListener('click', async () => { if (draft && await commitEvent()) { closeEvent(); syncHint(); } });
+async function deleteEvent() {
+  const d = draft, c = cals.get(d.cal), e = c && c.events.get(d.orig.id);
+  if (!e) return closeEvent();
+  const scope = e.rrule ? await askScope('Cosa vuoi eliminare?', e, d.day, true) : 'all';
+  if (!scope) return;
+  withUndo(scope === 'all' && e.rrule ? 'Eventi eliminati' : scope === 'next' ? 'Eventi eliminati' : 'Evento eliminato', () => { if (scope === 'one') skipDay(c, e, d.day); else if (scope === 'next') cutBefore(c, e, d.day); else dropEvent(c, e.id); });
+  closeEvent();
+}
+
+/* =================== notifications =================== */
+// until the server part exists, they go off only while the app is open
+let fireCache = null, lastTick = Date.now(), swReg = null;
+const firedWords = (f, e) => {
+  const when = e.time ? `${longDate(f.day, false)}, ${e.time}` : longDate(f.day, false), d = f.day - today();
+  return cap((d === 0 ? 'oggi' + (e.time ? ', ' + e.time : '') : d === 1 ? 'domani' + (e.time ? ', ' + e.time : '') : when)) + (e.time ? '' : ' · tutto il giorno');
+};
+function tick() {
+  const now = Date.now(), from = Math.max(lastTick, now - 10 * 6e4);
+  if (!fireCache || now > fireCache.to - 6e4) { // what goes off in the next hours, worked out once
+    fireCache = { to: now + 6 * 36e5, list: [] };
+    for (const c of cals.values()) if (!c.muted) for (const e of c.events.values()) for (const f of firesBetween(e, from, fireCache.to)) fireCache.list.push({ ...f, c: c.id, e });
+  }
+  for (const f of fireCache.list) if (f.ts > from && f.ts <= now) notify(f);
+  if (dayShown !== today()) { dayShown = today(); calSig = ''; refresh(); }
+  lastTick = now;
+}
+let dayShown = today();
+function notify(f) {
+  const title = titleOf(f.e), body = firedWords(f, f.e), at = { view: 'event', cal: f.c, id: f.e.id, day: f.day, from: 'day' };
+  const b = el('div', { class: 'banner' }, el('button', { class: 'go', onclick: () => { b.remove(); $('#settingsPane').classList.add('hidden'); if (cals.has(f.c) && cals.get(f.c).events.has(f.e.id)) go(at); } }, el('b', {}, title), el('small', {}, body)), el('button', { class: 'icon-btn', 'aria-label': 'Chiudi', onclick: () => b.remove() }, icon('x')));
+  $('#banners').append(b);
+  system(title, { body, tag: `${f.e.id}-${f.ts}`, data: at });
+}
+function system(title, o) {
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  o = { icon: 'icon-192.png', ...o };
+  if (swReg) swReg.showNotification(title, o).catch(() => {}); else try { new Notification(title, o); } catch {}
+}
+setInterval(tick, 5000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { tick(); if (synced()) syncNow(); } });
+addEventListener('online', () => syncNow());
+function syncHint() { if (synced()) scheduleSync(800); }
+
+/* =================== files in and out =================== */
+const stamp = () => iso(today());
+const fileName = s => s.replace(/[\\/:*?"<>|#&'\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+/, '') || 'Calendario';
+async function deliver(name, data, type) {
+  const blob = data instanceof Blob ? data : new Blob([data], { type });
+  if (window.claude && window.claude.use) { // the trial page inside Claude
+    const d = await window.claude.use('downloads');
+    if (d) { try { await d.save({ filename: name, data: blob }); } catch (e) { console.error(e); } return; }
+  }
+  const file = new File([blob], name, { type: blob.type });
+  if (matchMedia('(pointer: coarse)').matches && navigator.canShare && navigator.canShare({ files: [file] })) { navigator.share({ files: [file] }).catch(() => {}); return; }
+  const a = el('a', { href: URL.createObjectURL(file), download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+}
+const forExport = c => ({ name: c.name, color: c.color, list: evList(c).sort((a, b) => a.date < b.date ? -1 : 1) });
+function uniqueNames(list, ext) { const used = new Set(); return list.map(c => { const b = fileName(c.name); let n = b; for (let i = 2; used.has(n.toLowerCase()); i++) n = `${b} ${i}`; used.add(n.toLowerCase()); return n + ext; }); }
+async function exportDialog(ids) {
+  let on = new Set(ids), fmt = 'ics'; const all = ids.length > 1 ? calendars() : [cals.get(ids[0])];
+  const hint = el('p', { class: 'hint' }), tell = () => { hint.textContent = fmt === 'ics' ? 'Per Google Calendar, Calendario di Apple, Outlook e simili. Conserva ripetizioni e avvisi.' + (on.size > 1 ? ' Riceverai un archivio .zip con un file per calendario.' : '') : 'Per Excel e Fogli Google. Le ripetizioni e gli avvisi sono solo descritti a parole: per spostare un calendario usa .ics.'; };
+  const f = el('div'); const drawF = () => { f.replaceChildren(seg([['ics', 'Calendario (.ics)'], ['csv', 'Tabella (.csv)']], fmt, k => { fmt = k; drawF(); tell(); }, 'Formato')); }; drawF(); tell();
+  const ok = await ask({ title: all.length > 1 ? 'Esporta calendari' : `Esporta “${all[0].name}”`, body: el('div', {}, all.length > 1 ? all.map(c => { const r = el('button', { class: 'row', role: 'checkbox', 'aria-checked': 'true', style: tint(c.color) + ';border:0;background:none;gap:12px;text-align:left', onclick: () => { on.has(c.id) ? on.delete(c.id) : on.add(c.id); r.setAttribute('aria-checked', String(on.has(c.id))); tell(); } }, el('span', { class: 'box' }, icon('check')), el('span', { style: 'flex:1' }, c.name), el('span', { class: 'hint', style: 'margin:0' }, plural(c.events.size, 'evento', 'eventi'))); return r; }) : null, el('span', { class: 'lb' }, 'Formato'), f, hint),
+    buttons: [CANCEL, { label: 'Esporta', value: 'ok', primary: true, check: () => on.size > 0 || (toast('Scegli almeno un calendario', true), false) }] });
+  if (!ok) return;
+  const list = all.filter(c => on.has(c.id)).map(forExport);
+  if (fmt === 'csv') deliver(list.length > 1 ? `Calendari ${stamp()}.csv` : fileName(list[0].name) + '.csv', toCSV(list), 'text/csv');
+  else if (list.length === 1) deliver(fileName(list[0].name) + '.ics', toICS(list[0]), 'text/calendar');
+  else { const n = uniqueNames(list, '.ics'); deliver(`Calendari ${stamp()}.zip`, makeZip(list.map((c, i) => ({ name: n[i], text: toICS(c) })))); }
+}
+// everything: one .ics per calendar, readable by other programs, plus what only this app knows
+function exportArchive() {
+  const list = calendars(), n = uniqueNames(list, '.ics');
+  const man = { app: 'calendario', version: 1, exported: new Date().toISOString(), settings: { accent: prefs.accent, colors: prefs.colors }, calendars: list.map((c, i) => ({ file: n[i], id: c.id, name: c.name, color: c.color, hidden: c.hidden, muted: c.muted, order: c.order })) };
+  deliver(`Archivio calendario ${stamp()}.zip`, makeZip([{ name: 'calendario.json', text: JSON.stringify(man, null, 1) }, ...list.map((c, i) => ({ name: n[i], text: toICS(forExport(c)) }))]));
+}
+let importInto = null;
+function pickFiles(into = null) { importInto = into; const f = $('#fileIn'); f.value = ''; f.click(); }
+$('#fileIn').addEventListener('change', e => { const l = [...e.target.files], into = importInto; importInto = null; e.target.value = ''; if (l.length) importFiles(l, into); });
+addEventListener('dragover', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
+addEventListener('drop', e => { if (e.dataTransfer && e.dataTransfer.files.length) { e.preventDefault(); importFiles([...e.dataTransfer.files]); } });
+const decode = b => { try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch { return new TextDecoder('windows-1252').decode(b); } };
+async function importFiles(list, into = null) {
+  const found = [], bad = []; let man = null;
+  const read = (name, bytes) => {
+    const base = name.split('/').pop().replace(/\.[^.]+$/, '').replace(/_?[\w.+-]+@[\w.-]+$/, '') || name, text = decode(bytes);
+    try {
+      if (/\.csv$/i.test(name) || (!/\.ics$/i.test(name) && !/BEGIN:VCALENDAR/i.test(text))) for (const c of parseCSV(text)) found.push({ ...c, name: c.name || base, file: name });
+      else { const c = parseICS(text); found.push({ ...c, name: c.name || base, file: name }); }
+    } catch (err) { console.error(name, err); bad.push(name.split('/').pop()); }
+  };
+  for (const f of list) {
+    const buf = await f.arrayBuffer(), u = new Uint8Array(buf);
+    if (u[0] === 0x50 && u[1] === 0x4b) {
+      try { for (const z of await readZip(buf)) { if (z.name === 'calendario.json') try { man = JSON.parse(decode(z.bytes)); } catch {} else if (/\.(ics|csv)$/i.test(z.name) && !/^__MACOSX|\/\./.test(z.name) && z.bytes) read(z.name, z.bytes); } } catch (err) { console.error(err); bad.push(f.name); }
+    } else read(f.name, u);
+  }
+  if (man && man.app === 'calendario' && Array.isArray(man.calendars)) return importArchive(man, found);
+  if (!found.length) { toast(bad.length ? `Non riesco a leggere ${bad.join(', ')}` : 'Nessun calendario nel file', true); return; }
+  const rows = found.map(c => {
+    const same = calendars().find(x => collator.compare(x.name, c.name) === 0);
+    return { c, to: into && cals.has(into) && found.length === 1 ? into : same ? same.id : '' };
+  });
+  const ok = await ask({ title: 'Importa', text: 'Gli eventi già importati in passato vengono aggiornati, non duplicati.', body: el('div', {}, rows.map(r => el('label', { class: 'lb' }, `${r.c.name}: ${plural(r.c.events.length, 'evento', 'eventi')}`, el('div', { style: 'margin-top:6px;font-weight:400' }, sel([['', `Nuovo calendario “${r.c.name}”`], ...calendars().map(x => [x.id, `Aggiungi a “${x.name}”`])], r.to, k => { r.to = k; }, 'Destinazione di ' + r.c.name)))),
+    bad.length ? el('div', { class: 'warn' }, `Non letti: ${bad.join(', ')}`) : null), buttons: [CANCEL, { label: 'Importa', value: 'ok', primary: true }] });
+  if (!ok) return;
+  let n = 0, upd = 0, skip = 0;
+  for (const r of rows) {
+    let c = cals.get(r.to); if (!c) c = newCal(r.c.name, r.c.color || null);
+    skip += r.c.skipped; for (const e of r.c.events) { if (c.events.has(e.id)) upd++; else n++; }
+    putEvents(c, r.c.events);
+  }
+  refresh();
+  toast(`${plural(n, 'evento importato', 'eventi importati')}${upd ? `, ${upd} aggiornati` : ''}${skip ? `, ${skip} saltati` : ''}`);
+}
+async function importArchive(man, found) {
+  const total = found.reduce((s, c) => s + c.events.length, 0);
+  const how = await ask({ title: 'Ripristinare l’archivio?', text: `Contiene ${plural(man.calendars.length, 'calendario', 'calendari')} con ${plural(total, 'evento', 'eventi')}, e le impostazioni. Puoi unirlo a quello che c’è già oppure sostituire tutto: in questo caso i calendari attuali vengono eliminati.`, stack: true, buttons: [{ label: 'Unisci', value: 'merge', primary: true }, { label: 'Sostituisci tutto', value: 'replace', danger: true }, CANCEL] });
+  if (!how) return;
+  if (how === 'replace') for (const c of calendars()) removeCal(c);
+  for (const m of man.calendars) {
+    const f = found.find(x => x.file === m.file); if (!f || !/^[\w-]+$/.test(m.id || '')) continue;
+    const c = cals.get(m.id) || newCal('', null, { id: m.id });
+    Object.assign(c, { name: String(m.name || f.name), color: isHex(m.color) ? m.color : c.color, hidden: !!m.hidden, muted: !!m.muted, order: Number(m.order) || c.order, updated: Date.now() });
+    putEvents(c, f.events);
+  }
+  const s = man.settings || {}; savePrefs({ accent: isHex(s.accent) ? s.accent : null, colors: (Array.isArray(s.colors) ? s.colors : []).filter(isHex) });
+  if (!$('#settingsPane').classList.contains('hidden')) renderSettings();
+  if (state.view !== 'month' && state.view !== 'cals') go({ view: 'month' }, true); else refresh();
+  toast('Archivio ripristinato');
+}
+
+/* =================== settings =================== */
+let setAnim = null;
+const trial = () => !!(window.claude && window.claude.use); // the page is open inside Claude, not at its own address
+function openSettings() {
+  const p = $('#settingsPane'); if (setAnim) { const a = setAnim; setAnim = null; a.cancel(); p.classList.remove('closing-pane'); }
+  const was = p.classList.contains('hidden'); p.classList.remove('hidden'); prepPkce(); renderSettings();
+  if (was && motion && !reduced()) p.animate(wide() ? [{ opacity: 0, transform: 'scale(.98)' }, { opacity: 1, transform: 'none' }] : [{ transform: 'translateX(100%)' }, { transform: 'none' }], { duration: wide() ? 160 : 470, easing: EASE });
+}
+function hideSettings() {
+  const p = $('#settingsPane'); if (p.classList.contains('hidden') || setAnim) return; refresh();
+  if (reduced()) { p.classList.add('hidden'); return; }
+  const a = setAnim = p.animate(wide() ? [{ opacity: 1 }, { opacity: 0, transform: 'scale(.98)' }] : [{ transform: 'none' }, { transform: 'translateX(100%)' }], { duration: wide() ? 120 : 380, easing: 'cubic-bezier(.4,0,.6,1)' });
+  p.classList.add('closing-pane');
+  a.onfinish = () => { if (setAnim !== a) return; setAnim = null; p.classList.remove('closing-pane'); p.classList.add('hidden'); };
+}
+$('#setBtn').addEventListener('click', openSettings); $('#setBack').addEventListener('click', hideSettings);
+function renderSettings() {
+  const group = (t, ...k) => el('div', { class: 'group' }, el('h3', {}, t), ...k), hint = t => el('p', { class: 'hint' }, t);
+  const repo = el('input', { type: 'text', id: 'repoIn', value: cfg.repo, placeholder: 'utente/calendario', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', autocomplete: 'off' });
+  const tok = el('input', { type: 'password', id: 'tokIn', value: cfg.token, placeholder: 'github_pat_…', autocomplete: 'off' });
+  const showB = el('button', { type: 'button', class: 'pill-btn flat fix', onclick: () => { const s = tok.type === 'password'; tok.type = s ? 'text' : 'password'; showB.textContent = s ? 'Nascondi' : 'Mostra'; } }, 'Mostra');
+  const perm = !('Notification' in window) ? 'none' : Notification.permission;
+  $('#setBody').replaceChildren(
+    group("Colore d'accento", colorPicker(prefs.accent, h => savePrefs({ accent: h }), true)),
+    group('Notifiche', el('div', { class: 'warn' }, 'Versione di prova: le notifiche arrivano solo mentre l’app è aperta. Per riceverle anche con l’app chiusa manca ancora il collegamento a Cloudflare.'),
+      perm === 'default' ? el('div', { class: 'row-btns' }, el('button', { class: 'primary', onclick: async () => { try { await Notification.requestPermission(); } catch {} renderSettings(); if (Notification.permission !== 'granted') toast('Qui le notifiche di sistema non sono disponibili: vedrai gli avvisi dentro l’app', true); } }, 'Autorizza le notifiche')) : hint(perm === 'granted' ? 'Notifiche di sistema autorizzate su questo dispositivo.' : 'Le notifiche di sistema qui non sono disponibili o sono bloccate: gli avvisi compaiono dentro l’app.'),
+      el('div', { class: 'row-btns' }, el('button', { id: 'testBell', onclick: () => { const t = new Date(); notify({ ts: Date.now(), day: today(), c: '', e: { id: 'prova', title: 'Prova di notifica', time: p2(t.getHours()) + ':' + p2(t.getMinutes()) } }); } }, 'Invia una prova'))),
+    group('Archivio completo', hint('Tutti i calendari e le impostazioni dell’app in un solo file .zip. Le credenziali non vengono mai incluse.'),
+      el('div', { class: 'row-btns' }, el('button', { class: 'primary', id: 'expAll', onclick: exportArchive }, 'Esporta tutto'), el('button', { onclick: () => pickFiles() }, 'Importa archivio…'))),
+    group('Sincronizzazione', el('div', { class: 'state' + (synced() ? '' : ' local') }, isDbx() ? `Collegato a Dropbox${cfg.dbx.email ? ` (${cfg.dbx.email})` : ''}` : isGH() ? `Collegato a GitHub (${cfg.repo})` : 'Solo su questo dispositivo'),
+      synced() ? null : hint('I calendari sono salvati solo in questo browser. Esporta l’archivio ogni tanto' + (trial() ? '.' : ', oppure collega un servizio: gli eventi che hai qui verranno caricati.')),
+      isGH() && LS.get('private', true) === false ? el('div', { class: 'warn' }, `Attenzione: ${cfg.repo} è pubblico, chiunque può leggere i tuoi eventi. Rendilo privato su GitHub.`) : null,
+      trial() ? el('div', { class: 'warn' }, 'In questa pagina di prova la sincronizzazione non può funzionare: si potrà collegare quando l’app sarà sul suo indirizzo definitivo.') : null,
+      trial() ? null : DBX_KEY && !isDbx() ? el('div', { class: 'row-btns' }, el('button', { class: isGH() ? '' : 'primary', id: 'dbxBtn', onclick: connectDropbox }, isGH() ? 'Passa a Dropbox' : 'Collega Dropbox')) : null,
+      trial() ? null : el('details', { open: isGH() }, el('summary', {}, 'Repository GitHub'), el('label', { class: 'lb' }, 'Repository (utente/nome)', repo), el('span', { class: 'lb' }, 'Token di accesso'), el('div', { class: 'cols' }, tok, showB),
+        el('div', { class: 'row-btns' }, el('button', { class: 'primary', id: 'ghBtn', onclick: e => connectGH(repo.value, tok.value, e.currentTarget) }, 'Salva e collega')),
+        el('ol', {}, ['Crea un repository privato, per esempio «calendario».', 'Su GitHub: Settings → Developer settings → Fine-grained tokens → Generate new token.', 'In «Repository access» scegli solo quel repository; in «Permissions» imposta Contents su «Read and write».', 'Copia il token e incollalo qui. Resta solo su questo dispositivo.'].map(t => el('li', {}, t)))),
+      synced() ? el('div', { class: 'row-btns' }, el('button', { class: 'danger', id: 'offBtn', onclick: disconnect }, 'Scollega')) : null));
+}
+async function connectGH(repo, token, btn) {
+  repo = repo.trim().replace(/^https?:\/\/github\.com\//, '').replace(/(\.git)?\/*$/, ''); token = token.trim();
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return toast('Scrivi il repository come utente/nome', true);
+  if (!token) return toast('Incolla il token', true);
+  const old = { ...cfg }; Object.assign(cfg, { repo, token, dbx: null, branch: null }); btn.disabled = true;
+  try { const i = await gh.req('GET', ''); LS.set('private', !!i.private); } catch (e) { const m = errText(e); Object.assign(cfg, old); btn.disabled = false; return toast(m, true); }
+  LS.set('repo', repo); LS.set('token', token); LS.del('dbx');
+  if (old.repo !== repo || !old.token || old.dbx) detachFiles();
+  toast(`Collegato a ${repo}`); renderSettings(); syncNow();
+}
+async function disconnect() {
+  if (!await ask({ title: 'Scollegare questo dispositivo?', text: 'I calendari restano sia qui sia sul servizio, ma non si aggiorneranno più a vicenda. Le credenziali vengono tolte da questo dispositivo.', buttons: [CANCEL, { label: 'Scollega', value: 'ok', danger: true }] })) return;
+  clearTimeout(syncTimer);
+  if (isDbx() && dbx.access) fetch('https://api.dropboxapi.com/2/auth/token/revoke', { method: 'POST', headers: { Authorization: 'Bearer ' + dbx.access } }).catch(() => {});
+  Object.assign(cfg, { token: '', dbx: null }); LS.del('token'); LS.del('dbx'); dbx.access = null;
+  detachFiles(); renderSettings(); showNet();
+}
+/* ---------- Dropbox sign-in (PKCE); from the Home screen icon the code is pasted by hand ---------- */
+let pkce = null;
+async function prepPkce() {
+  if (pkce || !DBX_KEY || !(crypto && crypto.subtle)) return;
+  const verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
+  pkce = { verifier, challenge: b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)))), state: b64url(crypto.getRandomValues(new Uint8Array(12))) };
+}
+const homeApp = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+async function connectDropbox() {
+  if (!pkce) return prepPkce();
+  const p = pkce, paste = homeApp(); pkce = null;
+  const url = 'https://www.dropbox.com/oauth2/authorize?' + new URLSearchParams({ client_id: DBX_KEY, response_type: 'code', code_challenge: p.challenge, code_challenge_method: 'S256', token_access_type: 'offline', ...(paste ? {} : { state: p.state, redirect_uri: location.origin + location.pathname }) });
+  if (!paste) { LS.set('pkce', p); location.assign(url); return; }
+  window.open(url, '_blank');
+  const inp = el('input', { type: 'text', autocomplete: 'off', autocapitalize: 'off' });
+  const ok = await ask({ title: 'Collega Dropbox', text: 'Nella pagina di Dropbox che si è aperta accedi e tocca «Consenti», poi copia il codice e incollalo qui.', body: el('label', { class: 'lb' }, 'Codice', inp), buttons: [CANCEL, { label: 'Collega', value: 'ok', primary: true }] });
+  prepPkce(); if (ok && inp.value.trim()) finishDropbox(inp.value.trim(), p.verifier, null);
+}
+async function finishDropbox(code, verifier, redirect) {
+  let d; try {
+    const res = await fetch('https://api.dropboxapi.com/oauth2/token', { method: 'POST', cache: 'no-store', body: new URLSearchParams({ code, grant_type: 'authorization_code', code_verifier: verifier, client_id: DBX_KEY, ...(redirect ? { redirect_uri: redirect } : {}) }) });
+    d = await res.json(); if (!res.ok || !d.refresh_token) throw 0;
+  } catch { toast('Dropbox non ha accettato il collegamento: riprova', true); return; }
+  Object.assign(cfg, { token: '', dbx: { refresh: d.refresh_token, email: '' } }); LS.del('token'); dbx.access = d.access_token; dbx.exp = Date.now() + (d.expires_in || 14400) * 1000;
+  try { cfg.dbx.email = (await dbx.call('rpc', 'users/get_current_account')).email || ''; } catch {}
+  LS.set('dbx', cfg.dbx); detachFiles(); toast('Collegato a Dropbox'); openSettings(); syncNow();
+}
+
+/* =================== start =================== */
+addEventListener('keydown', e => {
+  if ($('.scrim:not(.closing)')) return;
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
+  if (e.key === 'Escape') { if (!$('#settingsPane').classList.contains('hidden')) hideSettings(); else if (state.view === 'day' || state.view === 'event') back(); return; }
+  if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'Enter') && state.view === 'event') { e.preventDefault(); if (!$('#evSave').disabled) $('#evSave').click(); return; }
+  if (!typing && state.view === 'month' && !e.ctrlKey && !e.metaKey && !e.altKey && $('#settingsPane').classList.contains('hidden')) { if (e.key === 'ArrowLeft' || e.key === 'PageUp') step(-1); if (e.key === 'ArrowRight' || e.key === 'PageDown') step(1); }
+});
+matchMedia('(min-width: 860px)').addEventListener('change', () => { calSig = ''; if (wide() && state.view === 'cals') go({ view: 'month' }, true); else refresh(); });
+addEventListener('beforeunload', e => { if (draftChanged()) e.preventDefault(); });
+async function start() {
+  const T = parts(today()); state.y = T.y; state.m = T.m;
+  const okDb = await store.open();
+  for (const r of (await store.all().catch(() => null)) || []) { files.set(r.path, r); if (!r.deleted) load(r.path, r.text); }
+  if (!okDb) toast('Questo browser non permette di salvare i dati: quello che scrivi andrà perso alla chiusura', true);
+  else if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  // a first calendar to start with; the same id everywhere, so two new devices do not make two of them
+  if (!files.size) saveCal(newCal('Personale', '#3584e4', { id: 'personale', updated: 1 }));
+  const q = new URLSearchParams(location.search);
+  if (q.has('code') || q.has('error')) { const p = LS.get('pkce', null); LS.del('pkce'); history.replaceState(null, '', location.pathname); if (q.get('code') && p && p.state === q.get('state')) finishDropbox(q.get('code'), p.verifier, location.origin + location.pathname); }
+  const h = history.state;
+  if (h && h.view && h.view !== 'event') show(h);
+  else try { if (!h && !wide()) { history.replaceState({ view: 'cals' }, ''); history.pushState({ view: 'month', up: true }, ''); } else history.replaceState({ view: 'month', up: !!(h && h.up) }, ''); show({ view: 'month' }); } catch { show({ view: 'month' }); }
+  setTimeout(() => { motion = true; }, 300);
+  if (synced()) syncNow();
+}
+if ('serviceWorker' in navigator && !window.claude && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(r => { swReg = r; }).catch(() => {});
+  navigator.serviceWorker.addEventListener('message', e => { const s = e.data && e.data.open; if (s && cals.has(s.cal) && cals.get(s.cal).events.has(s.id)) go(s); });
+}
+start();
+</script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+# Calendario
+
+App calendario in una sola pagina, senza dipendenze: vista mese, più calendari colorati, ripetizioni avanzate, avvisi, importazione ed esportazione `.ics`, `.csv` e `.zip`.
+
+Indirizzo: https://egon984.github.io/calendario-app/
+
+I dati restano sul dispositivo (IndexedDB) e, se lo si collega, in un repository GitHub **privato** scelto dall'utente. In questo repository non ci sono dati né credenziali.
+
+## Sviluppo
+- Il codice si modifica in `sviluppo/src/`; `python3 sviluppo/build.py` ricrea `index.html`.
+- A ogni rilascio va aumentato il numero di `calendario-vN` in `sw.js`.
+- Prove: `TZ=Europe/Rome node sviluppo/test/engine.test.mjs` e `python3 sviluppo/test/ui.py` (dopo la prima).
