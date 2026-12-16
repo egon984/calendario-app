@@ -62,7 +62,7 @@ function openMenu(anchor, items, pos = null) {
 }
 
 /* =================== navigation =================== */
-const state = { view: 'month', y: 0, m: 0, goal: null, cal: null, day: null };
+const state = { view: 'month', y: 0, m: 0, goal: null, cal: null, day: null, picked: null }; // picked: the event last opened, lit in the lists
 const PANE = { cals: '#sidebar', month: '#monthPane', list: '#listPane', day: '#dayPane', event: '#eventPane' };
 const DEPTH = { cals: 0, month: 1, list: 1, day: 2, event: 3 };
 const EASE = 'cubic-bezier(.32,.45,.25,1)';
@@ -85,11 +85,13 @@ function show(s) { // draws a view and slides it in
   const anim = motion && !reduced();
   let ghost = null;
   if (anim && wide() && old.view === 'list' && s.view === 'list' && old.cal !== s.cal) { ghost = $('#listPane').cloneNode(true); ghost.removeAttribute('id'); $$('[id]', ghost).forEach(x => x.removeAttribute('id')); $('#app').append(ghost); ghost.style.display = 'flex'; }
+  if (s.view === 'month' || s.view === 'cals' || (s.view === 'list' && s.cal !== state.cal)) state.picked = null;
   state.view = s.view;
   if (s.cal) state.cal = s.cal;
   if (s.day != null) state.day = s.day;
   document.body.dataset.view = s.view;
   refresh(s.view === 'list' && (old.view !== 'event' || old.cal !== s.cal));
+  if (old.view === 'event' && PANE[s.view]) { const r = $(PANE[s.view] + ' .ev.on'); if (r) r.scrollIntoView({ block: 'nearest' }); } // it may have moved
   if (!anim) return;
   if (ghost) return slide(ghost, $('#listPane'), 'Y', listIndex(s.cal) > listIndex(old.cal) ? 1 : -1, () => ghost.remove());
   if (old.view === s.view) return;
@@ -311,7 +313,7 @@ $('#monthTitle').addEventListener('click', async () => {
 
 /* =================== day and calendar lists =================== */
 function evRow(c, e, day, sub, from) {
-  return el('button', { class: 'ev' + (from === 'list' && day < today() ? ' past' : ''), style: '--c:' + c.color, onclick: () => go({ view: 'event', cal: c.id, id: e.id, day, from }) },
+  return el('button', { class: 'ev' + (from === 'list' && day < today() ? ' past' : '') + (state.picked === e.id ? ' on' : ''), style: '--c:' + c.color, onclick: x => { $$('.ev.on').forEach(r => r.classList.remove('on')); x.currentTarget.classList.add('on'); go({ view: 'event', cal: c.id, id: e.id, day, from }); } },
     el('span', { class: 'tx' }, el('span', { class: 'tt', style: 'display:block' }, titleOf(e)), sub ? el('span', { class: 'sb', style: 'display:block' }, sub) : null));
 }
 const openDay = d => { state.goal = null; go({ view: 'day', day: d }); };
@@ -366,6 +368,7 @@ function openEvent(s) {
   if (floats(v.rep)) { v.dyn = true; v.rep.mon = parts(s.day).m; }
   draft = { orig: e, cal: c.id, day: s.day, from: s.from, at: { ...s }, v, start: '' };
   draft.start = JSON.stringify(v);
+  state.picked = e ? e.id : null;
   renderEvent();
   return true;
 }
@@ -511,20 +514,20 @@ async function commitEvent() {
   if (s == null) { toast('Con questa ripetizione l’evento non cade mai: controlla la data di fine', true); return false; }
   const target = cals.get(v.cal), from = cals.get(d.cal), orig = d.orig && from && from.events.get(d.orig.id);
   if (!target) { toast('Quel calendario non esiste più: scegline un altro', true); return false; }
-  const neu = { ...draftEvent(v), date: iso(s) };
+  const neu = { ...draftEvent(v), date: iso(s) }, lit = id => (state.picked = id); // the one just saved is lit when going back
   if (!orig || !orig.rrule) {
     const id = orig ? orig.id : uid();
     if (orig && from !== target) dropEvent(from, id);
-    putEvents(target, [{ ...neu, id }]);
+    putEvents(target, [{ ...neu, id: lit(id) }]);
   } else {
     const w = JSON.parse(d.start), sameRule = JSON.stringify(w.rep) === JSON.stringify(v.rep);
     const scope = await askScope('Cosa vuoi modificare?', orig, d.day, sameRule || !v.rep); // a single day can also be moved to a date of its own
     if (!scope) return false;
-    if (scope === 'one') { skipDay(from, orig, d.day); putEvents(target, [{ ...neu, date: v.date, rrule: null, ex: [], id: uid() }]); }
+    if (scope === 'one') { skipDay(from, orig, d.day); putEvents(target, [{ ...neu, date: v.date, rrule: null, ex: [], id: lit(uid()) }]); }
     else if (scope === 'next') {
       cutBefore(from, orig, d.day);
       const move = dn(v.date) - d.day;
-      putEvents(target, [{ ...neu, id: uid(), ex: neu.rrule ? orig.ex.map(dn).filter(x => x > d.day).map(x => v.dyn && !sameRule ? floatAgain(v.rep, x) : iso(x + move)) : [] }]);
+      putEvents(target, [{ ...neu, id: lit(uid()), ex: neu.rrule ? orig.ex.map(dn).filter(x => x > d.day).map(x => v.dyn && !sameRule ? floatAgain(v.rep, x) : iso(x + move)) : [] }]);
     } else {
       // everything: the first day moves by as much as the day that was opened
       const move = dn(v.date) - d.day, start = { ...neu, date: iso(dn(orig.date) + move) };
@@ -534,7 +537,7 @@ async function commitEvent() {
         const f = nextOcc({ ...start, ex: [] }, dn(start.date)); start.date = iso(f == null ? s : f); start.ex = orig.ex.map(x => other ? floatAgain(v.rep, dn(x)) : iso(dn(x) + move));
       } else start.date = v.date; // no longer repeated: the day that was opened stays
       if (from !== target) dropEvent(from, orig.id);
-      putEvents(target, [{ ...start, id: orig.id }]);
+      putEvents(target, [{ ...start, id: lit(orig.id) }]);
     }
   }
   LS.set('lastCal', target.id);
