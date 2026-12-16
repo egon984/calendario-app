@@ -4,6 +4,7 @@ from urllib.parse import parse_qs, urlparse
 from playwright.sync_api import sync_playwright
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
 PAGE = re.sub(r"const DBX_KEY = '[^']*'", "const DBX_KEY = 'testkey'", open(ROOT + '/index.html').read())
+PAGE = re.sub(r"const PUSH_URL = '[^']*'", "const PUSH_URL = ''", PAGE)
 class H(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_GET(s):

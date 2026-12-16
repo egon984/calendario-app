@@ -1227,7 +1227,7 @@ if (tabs) tabs.onmessage = async e => {
 /* =================== notifications with the app closed =================== */
 // Every device that wants them has a file in the synced data (its delivery address and keys), so whichever device
 // changes an event can prepare the messages for all of them: an event written on the computer reaches a closed phone.
-const PUSH_URL = ''; // the address of the service in servizio/ ; empty = only while the app is open
+const PUSH_URL = 'https://calendario-notifiche.egon984.workers.dev'; // the address of the service in servizio/ ; empty = only while the app is open
 const DEV = /^dispositivi\/([\w-]+)\.json$/, devPath = id => `dispositivi/${id}.json`;
 const HORIZON = 365, MAX_JOBS = 400;
 const own = () => LS.get('push', null); // this device: { id, secret }
