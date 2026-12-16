@@ -1831,22 +1831,17 @@ function renderEvent() {
       const n = el('input', { type: 'number', min: 1, max: 999, value: f.n, inputmode: 'numeric', 'aria-label': 'Ogni quanto', onchange: () => { f.n = Math.min(999, Math.max(1, parseInt(n.value, 10) || 1)); n.value = f.n; settle(); } });
       kids.push(el('div', { class: 'cols', style: 'margin-top:10px' }, el('span', { class: 'fix' }, 'Ogni'), n, el('span', {}, u[f.n === 1 ? 0 : 1])));
       if (f.freq === 'w') kids.push(el('div', { class: 'wdpick' }, WDAYS.slice(1).map((d, i) => el('button', { type: 'button', 'aria-label': d, 'aria-pressed': String(f.days.includes(i + 1)), onclick: () => { const on = f.days.includes(i + 1); if (on && f.days.length === 1) return; f.days = on ? f.days.filter(x => x !== i + 1) : [...f.days, i + 1].sort(); redo(); } }, cap(d.slice(0, 3))))));
-      if (!v.dyn && (f.freq === 'm' || f.freq === 'y')) {
-        const D = parts(dn(v.date)), mo = f.freq === 'y' ? ' di ' + MONTHS[D.m - 1] : '';
-        kids.push(el('div', { style: 'margin-top:10px' }, sel([['day', f.freq === 'y' ? `Il ${D.d} ${MONTHS[D.m - 1]}` : `Il giorno ${D.d}`], ['last', "L'ultimo giorno" + (mo || ' del mese')], ['pos', 'Un giorno della settimana preciso' + (f.freq === 'y' ? mo : '')]], f.mode, k => { f.mode = k; redo(); }, 'Quale giorno')));
-        if (f.mode === 'pos') {
-          const fem = f.wd === 7;
-          kids.push(el('div', { class: 'cols', style: 'margin-top:10px' }, sel([1, 2, 3, 4, -1].map(p => [p, cap(ordWord(p, fem))]), f.pos, k => { f.pos = +k; redo(); }, 'Quale'),
-            sel([...WDAYS.slice(1).map((d, i) => [i + 1, d]), ['wk', 'giorno lavorativo']], f.wd, k => { f.wd = k === 'wk' ? k : +k; redo(); }, 'Giorno della settimana')));
-        }
-        if (f.mode === 'day' && (f.freq === 'm' ? D.d > 28 : D.m === 2 && D.d === 29)) kids.push(el('p', { class: 'hint' }, f.freq === 'm' ? `I mesi che non hanno il giorno ${D.d} vengono saltati. Per averlo ogni mese scegli «L'ultimo giorno del mese».` : 'Cade solo negli anni bisestili.'));
-      }
+      // the day is the one of the event's date, so there is nothing to choose: "the second Sunday" and the like are floating dates
+      const D = parts(dn(v.date));
+      if (!v.dyn && f.freq === 'm' && D.d > 28) kids.push(el('p', { class: 'hint' }, `I mesi che non hanno il giorno ${D.d} vengono saltati. Per l’ultimo giorno di ogni mese scegli «Data variabile».`));
+      if (!v.dyn && f.freq === 'y' && D.m === 2 && D.d === 29) kids.push(el('p', { class: 'hint' }, 'Cade solo negli anni bisestili.'));
     }
     if (f) {
       kids.push(el('span', { class: 'lb' }, 'Fine della ripetizione'), seg([['n', 'Mai'], ['d', 'In una data']], f.until ? 'd' : 'n', k => { if ((k === 'd') === !!f.until) return; const P = parts(dn(v.date)); f.until = k !== 'd' ? null : iso(v.dyn ? ymd(P.y + 1, P.m + 1, 0) : ymd(P.y + 1, P.m, P.d)); if (v.dyn) drawWhen(); redo(); }, 'Fine della ripetizione'));
       if (f.until) kids.push(el('div', { style: 'margin-top:10px' }, dateInput(f.until, d => { f.until = d; settle(); }, 'Ultimo giorno possibile', 'evUntil')));
       const s = realStart(v);
-      kids.push(el('p', { class: 'hint', id: 'repText' }, s == null ? 'Con queste scelte l’evento non cade mai: controlla la data di fine.' : ruleText({ date: iso(s), rrule: ruleOf(v) }) + '.' + (s !== dn(v.date) ? ` La prima volta sarà ${longDate(s)}.` : '')));
+const say = s == null ? 'Con queste scelte l’evento non cade mai: controlla la data di fine.' : s !== dn(v.date) ? `La prima volta sarà ${longDate(s)}.` : ''; // only what cannot be read above
+      if (say) kids.push(el('p', { class: 'hint', id: 'repText' }, say));
     }
     rep.replaceChildren(...kids);
   };
@@ -2069,7 +2064,7 @@ async function importArchive(man, found) {
 }
 
 /* =================== settings =================== */
-const VERSION = '12'; // filled in by build.py with the number in sw.js
+const VERSION = '13'; // filled in by build.py with the number in sw.js
 let setAnim = null;
 const trial = () => !!(window.claude && window.claude.use); // the page is open inside Claude, not at its own address
 function openSettings() {
