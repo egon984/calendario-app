@@ -91,6 +91,9 @@ function show(s) { // draws a view and slides it in
   if (s.day != null) state.day = s.day;
   document.body.dataset.view = s.view;
   refresh(s.view === 'list' && (old.view !== 'event' || old.cal !== s.cal));
+  // from the top each time (a hidden pane ignores scrolling, so only now); coming back to a day, where one was
+  if (s.view === 'event') $('#evBody').scrollTop = 0;
+  if (s.view === 'day' && old.view !== 'event') $('#dayBody').scrollTop = 0;
   if (old.view === 'event' && PANE[s.view]) { const r = $(PANE[s.view] + ' .ev.on'); if (r) r.scrollIntoView({ block: 'nearest' }); } // it may have moved
   if (!anim) return;
   if (ghost) return slide(ghost, $('#listPane'), 'Y', listIndex(s.cal) > listIndex(old.cal) ? 1 : -1, () => ghost.remove());
