@@ -384,8 +384,10 @@ const draftEvent = v => cleanEvent({ id: 'x', title: v.title.trim(), date: v.dat
 const realStart = v => { const e = draftEvent(v); return e && e.rrule ? nextOcc(e, dn(v.date)) : dn(v.date); };
 function renderEvent() {
   const v = draft.v, body = $('#evBody');
-  $('#evHead').textContent = draft.orig ? 'Evento' : 'Nuovo evento';
-  const title = el('input', { type: 'text', id: 'evTitle', value: v.title, placeholder: "Nome dell'evento", 'aria-label': "Nome dell'evento", autocomplete: 'off', maxlength: 300, enterkeyhint: 'done', oninput: () => { v.title = title.value; check(); }, onkeydown: e => { if (e.key === 'Enter') title.blur(); } });
+  // the name stays in sight above while the form scrolls
+  const head = () => { $('#evHead').textContent = v.title.trim() || (draft.orig ? 'Evento' : 'Nuovo evento'); };
+  head();
+  const title = el('input', { type: 'text', id: 'evTitle', value: v.title, placeholder: "Nome dell'evento", 'aria-label': "Nome dell'evento", autocomplete: 'off', maxlength: 300, enterkeyhint: 'done', oninput: () => { v.title = title.value; head(); check(); }, onkeydown: e => { if (e.key === 'Enter') title.blur(); } });
   const notes = el('textarea', { id: 'evNotes', value: v.notes, 'aria-label': 'Note', oninput: () => { v.notes = notes.value; grow(); check(); } });
   const grow = () => { const s = body.scrollTop; notes.style.height = 'auto'; notes.style.height = notes.scrollHeight + 2 + 'px'; body.scrollTop = s; };
   const cbox = el('div', { class: 'colsel' }), pickCal = sel(calendars().map(c => [c.id, c.name]), v.cal, k => { v.cal = k; color(); check(); }, 'Calendario'), color = () => cbox.setAttribute('style', '--c:' + cals.get(v.cal).color);
