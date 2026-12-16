@@ -130,7 +130,7 @@ $('#toCals').addEventListener('click', back);
 /* =================== what each day holds =================== */
 const occCache = new Map(); // "from-to" → Map(day → [{ c, e, day }])
 let rev = 0;
-function dataChanged() { occCache.clear(); rev++; fireCache = null; schedulePush(); }
+function dataChanged(received = false) { occCache.clear(); rev++; fireCache = null; if (received) schedulePush(90000, false); else schedulePush(); }
 function eventsBetween(a, b) {
   const key = a + '-' + b;
   if (occCache.has(key)) return occCache.get(key);
@@ -148,6 +148,7 @@ function refresh(scroll = false) {
   if (state.view === 'month' || state.view === 'cals') renderMonth();
   if (state.view === 'list') renderList(scroll);
   if (state.view === 'day') renderDay();
+  if (state.view === 'event' && draft && draft.look) draft.look();
 }
 function showNet() {
   const n = pending(), txt = synced() && !net.online ? 'Offline' + (n ? ` · ${n} in attesa` : '') : '';
@@ -379,6 +380,24 @@ async function mayLeave() {
   if (a === 'no') { draft = null; return true; }
   return a === 'yes' ? commitEvent() : false;
 }
+/* ---------- putting a notification off ---------- */
+const snoozed = (cal, id, day) => { const s = snoozes.get(snoozeKey(cal, id, day)); return s && s.ts > Date.now() ? s : null; };
+const sayWhen = (ts, sep) => { const d = new Date(ts), day = ymd(d.getFullYear(), d.getMonth() + 1, d.getDate()), k = day - today(); return (k === 0 ? 'oggi' : k === 1 ? 'domani' : longDate(day, false)) + sep + p2(d.getHours()) + ':' + p2(d.getMinutes()); };
+function keepSnooze(cal, id, day, ts) { const s = { cal, id, day, ts, u: Date.now() }; snoozes.set(snoozeKey(cal, id, day), s); writeFile(SNOOZE, snoozeText(snoozes)); dataChanged(); return s; }
+async function snooze(cal, id, day, ts) { // ts 0 = call it off
+  const old = snoozed(cal, id, day), live = old && liveSnoozes().includes(old), before = live ? snoozeJob(old) : null, s = keepSnooze(cal, id, day, ts);
+  toast(ts ? 'Te lo ricordo ' + sayWhen(ts, ' alle ') : 'Rinvio annullato');
+  if (synced()) syncNow();
+  if (!PUSH_URL || trial() || !devs.size || (ts && !liveSnoozes().includes(s))) return;
+  if (!await sendSnooze(s, before, old)) toast(ts ? 'Il rinvio è salvato, ma per inviarlo serve la connessione: riapri l’app quando sei online' : 'Senza connessione il rinvio potrebbe arrivare lo stesso', true);
+}
+async function askMoment(cur) {
+  const d = new Date(cur || Math.ceil((Date.now() + 36e5) / 3e5) * 3e5);
+  let day = iso(ymd(d.getFullYear(), d.getMonth() + 1, d.getDate())), time = p2(d.getHours()) + ':' + p2(d.getMinutes()), ts = 0;
+  const ok = await ask({ title: 'Quando te lo ricordo?', focus: false, body: el('div', { class: 'cols', style: 'margin-top:14px' }, dateInput(day, x => { day = x; }, 'Giorno del promemoria', 'snDate'), timeInput(time, x => { time = x; }, 'Ora del promemoria', 'snTime')),
+    buttons: [CANCEL, { label: 'Conferma', value: 'ok', primary: true, check: () => { ts = at(dn(day), time); if (ts > Date.now() && ts < Date.now() + 364 * DAY) return true; toast(ts > Date.now() ? 'Scegli una data entro un anno' : 'Scegli un momento futuro', true); return false; } }] });
+  return ok ? ts : 0;
+}
 function seg(items, cur, fn, label) { return el('div', { class: 'seg', role: 'group', 'aria-label': label }, items.map(([k, t]) => el('button', { type: 'button', 'aria-pressed': String(k === cur), onclick: () => fn(k) }, t))); }
 function sel(items, cur, fn, label) { const s = el('select', { 'aria-label': label }, items.map(([k, t]) => el('option', { value: k }, t))); s.value = cur; s.addEventListener('change', () => fn(s.value)); return s; }
 function ruleOf(v) { return !v.rep ? null : v.rep.freq === 'x' ? withUntil(v.rep.rule, v.rep.until ? dn(v.rep.until) : null) : formToRule(v.rep, v.date); }
@@ -467,6 +486,11 @@ const say = s == null ? 'Con queste scelte l’evento non cade mai: controlla la
   };
   const drawBell = () => {
     const kids = [el('button', { type: 'button', class: 'switch', id: 'evOn', role: 'checkbox', 'aria-checked': String(v.on), onclick: () => { v.on = !v.on; drawBell(); check(); } }, el('span', {}, 'Notifica'), el('i'))];
+    const sn = v.on && draft.orig && snoozed(draft.cal, draft.orig.id, draft.day);
+    if (sn) {
+      const again = ts => { snooze(draft.cal, draft.orig.id, draft.day, ts); drawBell(); if (draft.late) draft.late(); };
+      kids.push(el('div', { class: 'put-off', id: 'putOff' }, el('b', {}, 'Rinviata a ' + sayWhen(sn.ts, ', ')), el('button', { type: 'button', onclick: async () => { const ts = await askMoment(sn.ts); if (ts) again(ts); } }, 'Cambia'), el('button', { type: 'button', onclick: () => again(0) }, 'Annulla')));
+    }
     if (v.on) {
       const s = realStart(v), day = s == null ? dn(v.date) : s, e = draftEvent(v), past = ts => ts <= Date.now();
       kids.push(el('div', { class: 'cols', style: 'margin-top:10px' }, el('span', {}, 'Orario della notifica'), timeInput(v.notify, x => { v.notify = x; settle(); }, 'Orario della notifica', 'evNotify')));
@@ -486,8 +510,18 @@ const say = s == null ? 'Con queste scelte l’evento non cade mai: controlla la
     bell.replaceChildren(...kids);
   };
   const check = () => { $('#evSave').disabled = !!draft.orig && !draftChanged(); };
-  drawWhen(); drawRep(); drawBell();
-  body.replaceChildren(el('div', { class: 'form' },
+  // opened from its notification: the first thing offered is to be reminded later
+  const late = el('div'), drawLate = draft.late = () => {
+    const o = draft.orig, d = draft.day, put = ts => { if (ts) { snooze(draft.cal, o.id, d, ts); drawLate(); drawBell(); } };
+    if (!o || !draft.at.ring || snoozed(draft.cal, o.id, d)) return late.replaceChildren();
+    late.replaceChildren(el('div', { class: 'group', id: 'later' }, el('h3', {}, 'Ricordamelo più tardi'), el('div', { class: 'picks' },
+      [['Tra 10 minuti', () => put(Date.now() + 6e5)], ['Tra 1 ora', () => put(Date.now() + 36e5)], ['Domani alle 9:00', () => put(at(today() + 1, '09:00'))], ['Altro…', async () => put(await askMoment())]].map(([t, f]) => el('button', { type: 'button', onclick: f }, t)))));
+  };
+  // the put-off can change elsewhere (another device, its arrival) while the event is open
+  const mark = () => { const o = draft.orig, x = o && snoozed(draft.cal, o.id, draft.day); return x ? x.ts : 0; };
+  let shown = mark(); draft.look = () => { if (mark() === shown || busy()) return; shown = mark(); drawLate(); drawBell(); };
+  drawWhen(); drawRep(); drawBell(); drawLate();
+  body.replaceChildren(el('div', { class: 'form' }, late,
     el('div', { class: 'group' }, title, el('span', { class: 'lb' }, 'Calendario'), cbox), el('div', { class: 'group' }, when), el('div', { class: 'group' }, rep), el('div', { class: 'group' }, bell),
     el('div', { class: 'group' }, el('h3', {}, 'Note'), notes), draft.orig ? el('button', { type: 'button', class: 'del', id: 'evDel', onclick: deleteEvent }, "Elimina l'evento") : null));
   body.scrollTop = 0; check(); setTimeout(grow); requestAnimationFrame(grow);
@@ -543,6 +577,10 @@ async function commitEvent() {
       putEvents(target, [{ ...start, id: lit(orig.id) }]);
     }
   }
+  if (orig) { // a notification put off follows its event, also when the change gives it a new name
+    const was = snoozed(d.cal, orig.id, d.day), day = dn(v.date);
+    if (was && (target.id !== d.cal || state.picked !== orig.id || day !== d.day)) { keepSnooze(d.cal, orig.id, d.day, 0); keepSnooze(target.id, state.picked, day, was.ts); }
+  }
   LS.set('lastCal', target.id);
   draft = null;
   if (target.hidden) toast(`Salvato in “${target.name}”, che ora è nascosto`);
@@ -572,14 +610,16 @@ function tick() {
   if (!fireCache || now > fireCache.to - 6e4) { // what goes off in the next hours, worked out once
     fireCache = { to: now + 6 * 36e5, list: [] };
     for (const c of cals.values()) if (!c.muted) for (const e of c.events.values()) for (const f of firesBetween(e, from, fireCache.to)) fireCache.list.push({ ...f, c: c.id, e });
+    for (const s of liveSnoozes()) if (s.ts > from && s.ts <= fireCache.to) fireCache.list.push({ ts: s.ts, day: s.day, c: s.cal, e: cals.get(s.cal).events.get(s.id) });
   }
   for (const f of fireCache.list) if (f.ts > from && f.ts <= now) notify(f);
+  if (state.view === 'event' && draft && draft.look) draft.look();
   if (dayShown !== today()) { dayShown = today(); calSig = ''; refresh(); }
   lastTick = now;
 }
 let dayShown = today();
 function notify(f) {
-  const title = titleOf(f.e), body = firedWords(f, f.e), at = { view: 'event', cal: f.c, id: f.e.id, day: f.day, from: 'day' };
+  const title = titleOf(f.e), body = firedWords(f, f.e), at = { view: 'event', cal: f.c, id: f.e.id, day: f.day, from: 'day', ring: true };
   const b = el('div', { class: 'banner' }, el('button', { class: 'go', onclick: () => { b.remove(); $('#settingsPane').classList.add('hidden'); if (cals.has(f.c) && cals.get(f.c).events.has(f.e.id)) go(at); } }, el('b', {}, title), el('small', {}, body)), el('button', { class: 'icon-btn', 'aria-label': 'Chiudi', onclick: () => b.remove() }, icon('x')));
   $('#banners').append(b);
   system(title, { body, tag: `${f.e.id}-${f.ts}`, data: at });
@@ -590,7 +630,7 @@ function system(title, o) {
   if (swReg) swReg.showNotification(title, o).catch(() => {}); else try { new Notification(title, o); } catch {}
 }
 setInterval(tick, 5000);
-document.addEventListener('visibilitychange', () => { if (document.hidden) { lockNow(); if (push.timer) feedAll(); if (synced() && pending()) syncNow(); return; } if (locked()) unlock(true); tick(); if (synced()) syncNow(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { lockNow(); if (push.timer && push.mine) feedAll(); if (synced() && pending()) syncNow(); return; } if (locked()) unlock(true); tick(); if (synced()) syncNow(); });
 addEventListener('online', () => syncNow());
 function syncHint() { if (synced()) scheduleSync(800); }
 
@@ -757,7 +797,6 @@ async function mirrorToGH(repo, token, btn) {
 /* =================== lock with Face ID / Touch ID / fingerprint (a passkey of this device), off by default =================== */
 const lockCfg = () => LS.get('lock', null); // { id }
 const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const fromB64url = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 async function lockAvailable() { try { return !!(window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); } catch { return false; } }
 async function verifyOwner(signal) {
   const res = await navigator.credentials.get({ signal, publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), rpId: location.hostname, timeout: 60000, userVerification: 'required', allowCredentials: [{ type: 'public-key', id: fromB64url(lockCfg().id) }] } });
@@ -874,7 +913,7 @@ async function start() {
   const q = new URLSearchParams(location.search);
   if (q.has('code') || q.has('error')) { const p = LS.get('pkce', null); LS.del('pkce'); history.replaceState(null, '', location.pathname); if (q.get('code') && p && p.state === q.get('state')) finishDropbox(q.get('code'), p.verifier, location.origin + location.pathname, p.purpose); }
   const m = location.hash.match(/^#apri=(.+)$/); let open = null;
-  if (m) { try { open = JSON.parse(decodeURIComponent(m[1])); } catch {} history.replaceState(history.state, '', location.pathname); }
+  if (m) { try { open = { ...JSON.parse(decodeURIComponent(m[1])), ring: true }; } catch {} history.replaceState(history.state, '', location.pathname); }
   const h = history.state;
   if (h && h.view && h.view !== 'event') show(h);
   else try { if (!h && !wide()) { history.replaceState({ view: 'cals' }, ''); history.pushState({ view: 'month', up: true }, ''); } else history.replaceState({ view: 'month', up: !!(h && h.up) }, ''); show({ view: 'month' }); } catch { show({ view: 'month' }); }
@@ -888,7 +927,7 @@ async function start() {
 }
 if ('serviceWorker' in navigator && !window.claude && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(r => { swReg = r; }).catch(() => {});
-  navigator.serviceWorker.addEventListener('message', e => { const s = e.data && e.data.open; if (s && cals.has(s.cal) && cals.get(s.cal).events.has(s.id)) go(s); });
+  navigator.serviceWorker.addEventListener('message', e => { const s = e.data && e.data.open; if (s && cals.has(s.cal) && cals.get(s.cal).events.has(s.id)) go({ ...s, ring: true }); });
 }
 start();
 </script>

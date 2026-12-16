@@ -10,6 +10,8 @@ class H(http.server.SimpleHTTPRequestHandler):
     def do_GET(s):
         if urlparse(s.path).path in ('/', '/index.html'):
             b = PAGE.encode(); s.send_response(200); s.send_header('Content-Type', 'text/html'); s.send_header('Content-Length', str(len(b))); s.end_headers(); s.wfile.write(b)
+        elif urlparse(s.path).path == '/sw.js': # lo stesso indirizzo del servizio che ha la pagina: mai quello vero
+            b = re.sub(r"const PUSH_URL = '[^']*'", re.search(r"const PUSH_URL = '[^']*'", PAGE)[0], open(ROOT + '/sw.js').read()).encode(); s.send_response(200); s.send_header('Content-Type', 'text/javascript'); s.send_header('Content-Length', str(len(b))); s.end_headers(); s.wfile.write(b)
         else: super().do_GET()
 def serve(port):
     srv = http.server.ThreadingHTTPServer(('localhost', port), functools.partial(H, directory=ROOT)); threading.Thread(target=srv.serve_forever, daemon=True).start(); return f'http://localhost:{port}/'

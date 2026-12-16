@@ -1,30 +1,15 @@
 /* =================== notifications with the app closed =================== */
 // Every device that wants them has a file in the synced data (its delivery address and keys), so whichever device
 // changes an event can prepare the messages for all of them: an event written on the computer reaches a closed phone.
-const PUSH_URL = 'https://calendario-notifiche.egon984.workers.dev'; // the address of the service in servizio/ ; empty = only while the app is open
-const DEV = /^dispositivi\/([\w-]+)\.json$/, devPath = id => `dispositivi/${id}.json`;
 const HORIZON = 365, MAX_JOBS = 400;
 const own = () => LS.get('push', null); // this device: { id, secret }
 const canPush = () => !!(PUSH_URL && !trial() && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window);
 const push = { running: false, again: false, timer: null, err: null, sent: new Map() };
-const sha = async s => b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', typeof s === 'string' ? new TextEncoder().encode(s) : s)));
 async function svc(method, path, secret, body) {
   let r; try { r = await fetch(PUSH_URL + path, { method, cache: 'no-store', headers: { ...(secret ? { Authorization: 'Bearer ' + secret } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined }); } catch { throw new ApiError(0, ''); }
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new ApiError(r.status, d.error || String(r.status));
   return d;
-}
-/* ---------- closing a message for one device (RFC 8291, aes128gcm) ---------- */
-const cat = (...a) => { const o = new Uint8Array(a.reduce((n, x) => n + x.length, 0)); let i = 0; for (const x of a) { o.set(x, i); i += x.length; } return o; };
-async function hkdf(salt, ikm, info, len) { const k = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']); return new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info }, k, len * 8)); }
-async function seal(dev, text) {
-  const enc = new TextEncoder(), there = fromB64url(dev.p256dh), ec = { name: 'ECDH', namedCurve: 'P-256' };
-  const pair = await crypto.subtle.generateKey(ec, true, ['deriveBits']), here = new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey));
-  const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: await crypto.subtle.importKey('raw', there, ec, false, []) }, pair.privateKey, 256));
-  const ikm = await hkdf(fromB64url(dev.auth), shared, cat(enc.encode('WebPush: info\0'), there, here), 32), salt = crypto.getRandomValues(new Uint8Array(16));
-  const key = await crypto.subtle.importKey('raw', await hkdf(salt, ikm, enc.encode('Content-Encoding: aes128gcm\0'), 16), 'AES-GCM', false, ['encrypt']), nonce = await hkdf(salt, ikm, enc.encode('Content-Encoding: nonce\0'), 12);
-  const data = enc.encode(text), plain = new Uint8Array(Math.max(data.length + 1, 700)); plain.set(data); plain[data.length] = 2; // all the same length: not even that says anything
-  return cat(salt, new Uint8Array([0, 0, 16, 0, here.length]), here, new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, key, plain)));
 }
 /* ---------- what each device must receive ---------- */
 function upcoming() {
@@ -33,25 +18,50 @@ function upcoming() {
     for (const f of firesBetween(e, now, end)) out.push({ ts: f.ts, t: titleOf(e).slice(0, 120), b: firedWords(f, e), g: `${e.id}-${f.ts}`.slice(-120), d: { view: 'event', cal: c.id, id: e.id, day: f.day, time: e.time, from: 'day' } });
     if (e.rrule && !more && firesBetween(e, end, end + 370 * DAY).length) more = true;
   }
+  for (const s of liveSnoozes()) if (s.ts > now && s.ts < end) out.push(snoozeJob(s));
   out.sort((a, b) => a.ts - b.ts);
   if (out.length > MAX_JOBS) { out.length = MAX_JOBS; more = true; }
   // repetitions go on after the last message prepared: say so, rather than falling silent
   if (more && out.length) out.push({ ts: out[out.length - 1].ts + 6e4, t: 'Apri il Calendario', b: 'Serve per continuare a ricevere le notifiche degli eventi che si ripetono.', g: 'rinnovo', d: { view: 'month' } });
   return out;
 }
+function liveSnoozes() { // only while the event is still there, on that day, with its notifications on
+  return [...snoozes.values()].filter(s => { const c = cals.get(s.cal), e = c && !c.muted && c.events.get(s.id); return s.ts && e && e.notify && expand(e, s.day, s.day).length; });
+}
+function snoozeJob(s) { const e = cals.get(s.cal).events.get(s.id); return { ts: s.ts, t: titleOf(e).slice(0, 120), b: firedWords(s, e), g: `${s.id}-r-${s.ts}`.slice(-120), d: { view: 'event', cal: s.cal, id: s.id, day: s.day, time: e.time, from: 'day' } }; }
+const jobKey = async (dev, j) => (await sha(dev.secret + j.ts + j.t + '\0' + j.b + '\0' + JSON.stringify(j.d))).slice(0, 24);
+const jobFor = async (dev, j, k) => [k || await jobKey(dev, j), j.ts, b64url(await seal(dev, JSON.stringify({ t: j.t, b: j.b, g: j.g, d: j.d })))];
+// to every device at once, without waiting for the sync: the phone is often closed right after choosing
+async function sendSnooze(s, before, old) {
+  const r = await Promise.allSettled([...devs.values()].map(async dev => svc('POST', '/d/' + dev.id, dev.secret, { add: s.ts ? [await jobFor(dev, snoozeJob(s))] : [], del: [...(before ? [await jobKey(dev, before)] : []), ...(old ? [await quickKey(dev, s.cal, s.id, old.u)] : [])] })));
+  return r.some(x => x.status === 'fulfilled');
+}
 async function feed(dev, list) {
   const want = new Map();
-  for (const j of list) want.set((await sha(dev.secret + j.ts + j.t + '\0' + j.b + '\0' + JSON.stringify(j.d))).slice(0, 24), j);
+  for (const j of list) want.set(await jobKey(dev, j), j);
   const sig = [...want.keys()].join(), last = push.sent.get(dev.id);
   if (last && last.sig === sig && Date.now() - last.at < 36e5) return;
-  const have = new Set((await svc('GET', '/d/' + dev.id, dev.secret)).keys), add = [...want].filter(([k]) => !have.has(k)), del = [...have].filter(k => !want.has(k) && !k.startsWith('prova-'));
+  const have = new Set((await svc('GET', '/d/' + dev.id, dev.secret)).keys), add = [...want].filter(([k]) => !have.has(k));
+  const keep = new Set(), quick = [...have].filter(k => k.startsWith('sw-')); // put off from a notification on a device that has not told us yet
+  if (quick.length) {
+    const told = new Map(); for (const x of snoozes.values()) told.set(x.cal + '|' + x.id, Math.max(x.u, told.get(x.cal + '|' + x.id) || 0));
+    for (const c of calendars()) if (!c.muted) for (const e of c.events.values()) {
+      const name = (await quickKey(dev, c.id, e.id, 0)).slice(0, -1); for (const k of quick) if (k.startsWith(name) && parseInt(k.slice(name.length), 36) > (told.get(c.id + '|' + e.id) || 0)) keep.add(k);
+    }
+  }
+  const del = [...have].filter(k => !want.has(k) && !k.startsWith('prova-') && !keep.has(k));
   for (let i = 0; i < add.length || (i === 0 && del.length); i += 50) {
-    const part = []; for (const [k, j] of add.slice(i, i + 50)) part.push([k, j.ts, b64url(await seal(dev, JSON.stringify({ t: j.t, b: j.b, g: j.g, d: j.d })))]);
+    const part = []; for (const [k, j] of add.slice(i, i + 50)) part.push(await jobFor(dev, j, k));
     await svc('POST', '/d/' + dev.id, dev.secret, { add: part, del: i === 0 ? del : [] });
   }
   push.sent.set(dev.id, { sig, at: Date.now() });
 }
-function schedulePush(ms = 1500) { if (!PUSH_URL || trial() || !devs.size) return; clearTimeout(push.timer); push.timer = setTimeout(feedAll, ms); }
+// whoever makes a change sends it at once; a device that has only received one waits for the next sync to be over, because
+// what it has just learnt may already be out of date, and sending it would undo what the other one sent
+function schedulePush(ms = 1500, mine = true) {
+  if (!PUSH_URL || trial() || !devs.size || (!mine && push.timer)) return;
+  clearTimeout(push.timer); push.mine = mine; push.timer = setTimeout(feedAll, ms);
+}
 async function feedAll() {
   clearTimeout(push.timer); push.timer = null;
   if (!PUSH_URL || trial() || (synced() && !net.loaded)) return; // after a sync, so as not to send an old picture

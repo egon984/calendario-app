@@ -1,8 +1,11 @@
-"""Unisce i file di src/ nella pagina unica ../index.html."""
+"""Unisce i file di src/ nella pagina unica ../index.html e in ../sw.js (seal.js sta in tutti e due).
+A ogni rilascio si aumenta il numero di calendario-vN in src/sw.js."""
 import pathlib, re
-S = pathlib.Path(__file__).parent / 'src'
+S = pathlib.Path(__file__).parent / 'src'; O = S.parent.parent
 r = lambda n: (S / n).read_text()
-html = r('head.html') + r('engine.js').replace('/*ZIP*/', r('zip.js')) + '\n' + r('data.js') + '\n' + r('push.js') + '\n' + r('app.js')
-html = html.replace('/*VERSION*/', re.search(r"'calendario-v(\d+)'", (S.parent.parent / 'sw.js').read_text())[1])
-(S.parent.parent / 'index.html').write_text(html)
+sw = r('sw.js')
+html = r('head.html') + r('engine.js').replace('/*ZIP*/', r('zip.js')) + '\n' + '\n'.join(r(n) for n in ('seal.js', 'data.js', 'push.js', 'app.js'))
+html = html.replace('/*VERSION*/', re.search(r"'calendario-v(\d+)'", sw)[1])
+(O / 'index.html').write_text(html)
+(O / 'sw.js').write_text(sw.replace('/*SEAL*/', r('seal.js')))
 print(len(html), 'caratteri')
