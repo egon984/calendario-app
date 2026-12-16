@@ -50,19 +50,20 @@ a { color: var(--accent); }
 svg.i { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; display: block; flex: none; }
 
 /* ---------- layout ---------- */
-#app { position: fixed; inset: 0; display: flex; overflow: hidden; }
+/* wide layout: 860 px or more, but not a large phone on its side, which is wide and very low (the same rule is in wide(), app.js) */
+#app { position: fixed; inset: 0 env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px); display: flex; overflow: hidden; }
 .pane { display: none; flex-direction: column; flex: 1; min-width: 0; height: 100%; background: var(--bg); color: var(--fg); position: relative; }
 /* phone: one screen at a time — calendars → month → day → event */
 body[data-view=cals] #sidebar, body[data-view=month] #monthPane, body[data-view=list] #listPane, body[data-view=day] #dayPane, body[data-view=event] #eventPane { display: flex; }
 .pane.leaving { display: flex !important; position: absolute; inset: 0; pointer-events: none; }
 .pane.over { z-index: 3; box-shadow: 0 0 28px rgba(0,0,0,.22); }
-@media (min-width: 860px) {
+@media (min-width: 860px) and (min-height: 521px), (min-width: 860px) and (pointer: fine) {
   #sidebar { flex: 0 0 var(--side); display: flex !important; border-right: 1px solid var(--line); position: relative; z-index: 4; }
   body[data-view=cals] #monthPane { display: flex; }
   .pane.leaving { left: var(--side); }
   .phone-only { display: none !important; }
 }
-@media (max-width: 859px) { .desk-only { display: none !important; } }
+@media (max-width: 859px), (max-height: 520px) and (pointer: coarse) { .desk-only { display: none !important; } }
 header.bar {
   display: flex; align-items: center; gap: 4px; flex: none; border-bottom: 1px solid var(--line);
   padding: calc(var(--safe-top) + 8px) 8px 8px; min-height: calc(var(--safe-top) + 56px);
@@ -104,7 +105,7 @@ header.bar h1 { font-size: 18px; font-weight: 700; margin: 0 8px; flex: 1; min-w
 .row.off .name { color: var(--dim); }
 .sep { height: 1px; background: var(--line); margin: 6px 12px; }
 .cap { color: var(--dim); font-size: 13px; font-weight: 600; padding: 10px 12px 4px; }
-@media (min-width: 860px) {
+@media (min-width: 860px) and (min-height: 521px), (min-width: 860px) and (pointer: fine) {
   #sidebar .row { font-size: 14px; min-height: 40px; }
   #sidebar .row .tick, #sidebar .row .bell { width: 38px; height: 40px; }
   #sidebar .box { width: 19px; height: 19px; border-radius: 6px; } #sidebar .box svg { width: 13px; height: 13px; }
@@ -139,7 +140,29 @@ header.bar h1 { font-size: 18px; font-weight: 700; margin: 0 8px; flex: 1; min-w
 .more { font-size: 12px; line-height: 17px; color: var(--dim); padding: 0 5px; font-weight: 600; }
 .dots { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; padding-top: 3px; }
 .dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
-@media (max-width: 859px) { .cell { align-items: center; } .num { font-size: 16px; width: 32px; height: 32px; line-height: 32px; } }
+/* phone: the month in the upper half of the screen, the events of the chosen day in the lower half */
+@media (max-width: 859px), (max-height: 520px) and (pointer: coarse) {
+  #months { min-height: 240px; }
+  .month { padding-bottom: 0; }
+  .cell { align-items: center; justify-content: center; padding: 1px; gap: 0; }
+  .num { font-size: 16px; width: 28px; height: 28px; line-height: 28px; }
+  .cell.sel .num { background: var(--sel); box-shadow: inset 0 0 0 2px var(--accent); }
+  .cell.sel.today .num { background: var(--accent); box-shadow: 0 0 0 1px var(--bg), 0 0 0 2.5px var(--accent); }
+  .dots { height: 9px; padding-top: 3px; gap: 3px; flex-wrap: nowrap; flex: none; }
+  .cell:not(:has(.dots))::after { content: ""; height: 9px; flex: none; }
+  .dots i { width: 6px; height: 6px; }
+  #agenda { flex: 0 1 50%; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+  #agendaTitle { flex: none; font-size: 15px; font-weight: 650; margin: 0; padding: 12px 22px 2px; }
+  #agenda .evs { padding-top: 4px; }
+  #agenda .empty { padding: 28px 24px; }
+}
+/* phone on its side: the two halves are next to each other */
+@media (max-width: 859px) and (max-height: 520px) and (orientation: landscape), (max-height: 520px) and (pointer: coarse) and (orientation: landscape) {
+  body[data-view=month] #monthPane, #monthPane.leaving { display: grid !important; grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr); }
+  #monthPane header { grid-column: 1 / 3; }
+  #months { min-height: 0; }
+  #agenda { grid-column: 2; grid-row: 2 / 4; border-top: 0; border-left: 1px solid var(--line); }
+}
 
 /* ---------- lists of events ---------- */
 .evs { flex: 1; overflow-y: auto; padding: 10px 12px calc(var(--safe-bottom) + 96px); position: relative; }
@@ -231,7 +254,7 @@ details { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px
 summary { cursor: pointer; font-weight: 600; font-size: 15px; padding: 4px 0; }
 details ol { padding-left: 1.3em; margin: 8px 0; font-size: 14px; }
 details li { margin: 4px 0; }
-#settingsPane { position: fixed; inset: 0; z-index: 40; background: var(--bg); display: flex; flex-direction: column; }
+#settingsPane { position: fixed; inset: 0; padding: 0 env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px); z-index: 40; background: var(--bg); display: flex; flex-direction: column; }
 #settingsPane.closing-pane { pointer-events: none; }
 .swatches { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
 @media (max-width: 500px) { .swatches { grid-template-columns: repeat(5, minmax(0, 1fr)); max-width: 300px; } }
@@ -268,8 +291,8 @@ details li { margin: 4px 0; }
 .menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
 .scrim.closing { opacity: 0; transition: opacity .13s ease-in; pointer-events: none; }
 .scrim.closing > * { transform: scale(.97); transition: transform .13s ease-in; }
-@media (min-width: 860px) { .menu { min-width: 200px; padding: 5px; border-radius: 10px; } .menu button { font-size: 14px; padding: 7px 12px; border-radius: 6px; } }
-@media (max-width: 859px) { .menu { animation-duration: .24s; } .scrim { animation-duration: .27s; } .dialog { animation-duration: .32s; } .scrim.closing, .scrim.closing > * { transition-duration: .14s; } }
+@media (min-width: 860px) and (min-height: 521px), (min-width: 860px) and (pointer: fine) { .menu { min-width: 200px; padding: 5px; border-radius: 10px; } .menu button { font-size: 14px; padding: 7px 12px; border-radius: 6px; } }
+@media (max-width: 859px), (max-height: 520px) and (pointer: coarse) { .menu { animation-duration: .24s; } .scrim { animation-duration: .27s; } .dialog { animation-duration: .32s; } .scrim.closing, .scrim.closing > * { transition-duration: .14s; } }
 #lockScreen { display: none; position: fixed; inset: 0; z-index: 95; background: var(--bg); align-items: center; justify-content: center; padding: 24px; }
 html.locked #lockScreen { display: flex; }
 html.locked body > *:not(#lockScreen):not(#toasts):not(.overlock) { visibility: hidden; }
@@ -318,6 +341,11 @@ try { if (localStorage.getItem('cal.lock')) document.documentElement.classList.a
     </header>
     <div class="wdays" id="wdays"></div>
     <div id="months"></div>
+    <section id="agenda" class="phone-only" aria-live="polite">
+      <h2 id="agendaTitle"></h2>
+      <div class="evs" id="agendaBody"></div>
+    </section>
+    <button class="fab phone-only" id="monthAdd" data-i="plus" aria-label="Nuovo evento" title="Nuovo evento"></button>
   </section>
   <section id="listPane" class="pane">
     <header class="bar">
@@ -1472,7 +1500,7 @@ function colorPicker(cur, pickFn, withDefault = false) {
 
 /* =================== dialogs and menus =================== */
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-const wide = () => matchMedia('(min-width: 860px)').matches;
+const WIDE = matchMedia('(min-width: 860px) and (min-height: 521px), (min-width: 860px) and (pointer: fine)'), wide = () => WIDE.matches;
 const closeScrim = s => { if (reduced() || s.classList.contains('closing')) return s.remove(); s.classList.add('closing'); setTimeout(() => s.remove(), wide() ? 140 : 150); };
 const locked = () => document.documentElement.classList.contains('locked');
 function ask({ title, text, body, buttons, stack = false, focus = true, overlock = false }) {
@@ -1511,7 +1539,8 @@ function openMenu(anchor, items, pos = null) {
 }
 
 /* =================== navigation =================== */
-const state = { view: 'month', y: 0, m: 0, goal: null, cal: null, day: null, picked: null }; // picked: the event last opened, lit in the lists
+const state = { view: 'month', y: 0, m: 0, goal: null, cal: null, day: null, sel: null, picked: null }; // sel: the day whose events are under the month, on the phone
+// picked: the event last opened, lit in the lists
 const PANE = { cals: '#sidebar', month: '#monthPane', list: '#listPane', day: '#dayPane', event: '#eventPane' };
 const DEPTH = { cals: 0, month: 1, list: 1, day: 2, event: 3 };
 const EASE = 'cubic-bezier(.32,.45,.25,1)';
@@ -1529,12 +1558,13 @@ function slide(out, into, axis, dir, clean = null) {
 function show(s) { // draws a view and slides it in
   const old = { ...state };
   if (s.view === 'cals' && wide()) s = { ...s, view: 'month' };
+  if (s.view === 'day' && !wide()) { select(s.day); s = { view: 'month' }; } // on the phone a day is shown under the month
   if (s.view === 'list' && !cals.has(s.cal)) s = { view: 'month' };
   if (s.view === 'event') { if (!openEvent(s)) s = { view: 'month' }; }
   const anim = motion && !reduced();
   let ghost = null;
   if (anim && wide() && old.view === 'list' && s.view === 'list' && old.cal !== s.cal) { ghost = $('#listPane').cloneNode(true); ghost.removeAttribute('id'); $$('[id]', ghost).forEach(x => x.removeAttribute('id')); $('#app').append(ghost); ghost.style.display = 'flex'; }
-  if (s.view === 'month' || s.view === 'cals' || (s.view === 'list' && s.cal !== state.cal)) state.picked = null;
+  if ((s.view === 'month' && (wide() || old.view !== 'event')) || s.view === 'cals' || (s.view === 'list' && s.cal !== state.cal)) state.picked = null;
   state.view = s.view;
   if (s.cal) state.cal = s.cal;
   if (s.day != null) state.day = s.day;
@@ -1677,7 +1707,7 @@ function buildMonth(y, m) {
   const box = el('div', { class: 'month', 'data-m': `${y}-${m}` });
   for (let d = a; d <= b; d++) {
     const P = parts(d), evs = map.get(d) || [];
-    const cell = el('button', { class: 'cell' + (P.m !== m ? ' out' : '') + (d === t ? ' today' : '') + (wdOf(d) === 7 ? ' sun' : '') + (d === state.goal ? ' goal' : ''), 'data-d': d, 'aria-label': `${longDate(d)}${evs.length ? ', ' + plural(evs.length, 'evento', 'eventi') : ''}`, onclick: () => openDay(d) }, el('span', { class: 'num' }, P.d));
+    const cell = el('button', { class: 'cell' + (P.m !== m ? ' out' : '') + (d === t ? ' today' : '') + (wdOf(d) === 7 ? ' sun' : '') + (d === state.goal ? ' goal' : '') + (d === state.sel && P.m === m ? ' sel' : ''), 'data-d': d, 'aria-label': `${longDate(d)}${evs.length ? ', ' + plural(evs.length, 'evento', 'eventi') : ''}`, onclick: () => openDay(d) }, el('span', { class: 'num' }, P.d));
     if (evs.length && big) {
       const n = evs.length <= room ? evs.length : Math.max(0, room - 1);
       const chips = evs.slice(0, n).map(({ c, e }) => el('span', { class: 'chip' + (e.time ? '' : ' full'), style: tint(c.color), title: titleOf(e) }, e.time ? el('b', {}, e.time) : null, titleOf(e)));
@@ -1692,7 +1722,7 @@ function buildMonth(y, m) {
 }
 let monthAnim = null;
 function monthTitle() { const b = $('#monthTitle'); b.textContent = `${cap(MONTHS[state.m - 1])} ${state.y}`; b.append(icon('down')); }
-function renderMonth() { if (monthAnim) monthAnim(); if (drag) return; monthTitle(); $('#months').replaceChildren(buildMonth(state.y, state.m)); }
+function renderMonth() { if (monthAnim) monthAnim(); if (drag) return; monthTitle(); $('#months').replaceChildren(buildMonth(state.y, state.m)); renderAgenda(); }
 // goes to another month, sliding sideways; x = where the finger left the page
 function toMonth(y, m, x = 0, next = null) {
   if (monthAnim) monthAnim();
@@ -1700,7 +1730,9 @@ function toMonth(y, m, x = 0, next = null) {
   if (!dir) return renderMonth();
   const box = $('#months'), old = box.firstElementChild;
   state.y = y; state.m = m; monthTitle();
-  const neu = next || buildMonth(y, m);
+  const P = parts(state.sel), T = parts(today());
+  if (P.y !== y || P.m !== m) state.sel = T.y === y && T.m === m ? today() : ymd(y, m, 1); // another month: its first day, or today
+  const neu = next || buildMonth(y, m); if (next) markSel(next); renderAgenda();
   if (!motion || reduced() || !old || !box.clientWidth) { box.replaceChildren(neu); return; }
   if (!next) box.append(neu);
   const w = box.clientWidth, o = { duration: Math.max(160, (wide() ? 290 : 470) * (1 - Math.abs(x) / w * .6)), easing: EASE, fill: 'both' };
@@ -1712,7 +1744,8 @@ function toMonth(y, m, x = 0, next = null) {
 const step = k => { state.goal = null; const n = shift(state.y, state.m, k); toMonth(n.y, n.m); };
 $('#prevM').addEventListener('click', () => step(-1));
 $('#nextM').addEventListener('click', () => step(1));
-function jump(day, mark = true) { state.goal = mark ? day : null; const P = parts(day); if (P.y === state.y && P.m === state.m) renderMonth(); else toMonth(P.y, P.m); }
+function select(day) { const P = parts(day); state.sel = day; state.y = P.y; state.m = P.m; }
+function jump(day, mark = true) { state.goal = mark && wide() ? day : null; state.sel = day; const P = parts(day); if (P.y === state.y && P.m === state.m) renderMonth(); else toMonth(P.y, P.m); }
 $('#todayBtn').addEventListener('click', () => jump(today(), false));
 // swipe: the page follows the finger, with the next month beside it
 let drag = null;
@@ -1770,12 +1803,28 @@ function evRow(c, e, day, sub, from) {
     el('span', { class: 'lead' + (sub && !e.notify ? ' mid' : '') }, el('span', { class: 'dot' }, el('i')), e.notify ? el('span', { class: 'nb' + (c.muted ? '' : ' on'), role: 'img', 'aria-label': c.muted ? 'Notifiche del calendario disattivate' : 'Con notifica', title: c.muted ? 'Notifiche del calendario disattivate' : 'Con notifica' }, icon('bell')) : null),
     el('span', { class: 'tx' }, el('span', { class: 'tt', style: 'display:block' }, titleOf(e)), sub ? el('span', { class: 'sb', style: 'display:block' }, sub) : null));
 }
-const openDay = d => { state.goal = null; go({ view: 'day', day: d }); };
+// on the computer a day opens its own screen; on the phone its events are in the lower half
+const openDay = d => {
+  state.goal = null;
+  if (wide()) return go({ view: 'day', day: d });
+  if (d === state.sel) return;
+  state.picked = null; state.sel = d;
+  const P = parts(d); if (P.y !== state.y || P.m !== state.m) return toMonth(P.y, P.m);
+  markSel($('#months').firstElementChild); renderAgenda();
+};
+function markSel(box) { $$('.cell.sel', box).forEach(x => x.classList.remove('sel')); const c = $(`.cell[data-d="${state.sel}"]:not(.out)`, box); if (c) c.classList.add('sel'); }
+const dayRows = (d, from) => { const evs = eventsBetween(d, d).get(d) || []; return evs.length ? evs.map(({ c, e }) => evRow(c, e, d, e.time, from)) : [el('div', { class: 'empty' }, 'Nessun evento in questo giorno')]; };
+let agendaDay = null;
+function renderAgenda() {
+  if (wide() || state.sel == null) return;
+  const d = state.sel, body = $('#agendaBody'), top = d === agendaDay ? body.scrollTop : 0; agendaDay = d;
+  $('#agendaTitle').textContent = cap(longDate(d)) + (d === today() ? ' · oggi' : '');
+  body.replaceChildren(...dayRows(d, 'month')); body.scrollTop = top;
+}
 function renderDay() {
   const d = state.day, body = $('#dayBody'), top = body.scrollTop;
   $('#dayTitle').textContent = cap(longDate(d)) + (d === today() ? ' · oggi' : '');
-  const evs = eventsBetween(d, d).get(d) || [];
-  body.replaceChildren(...(evs.length ? evs.map(({ c, e }) => evRow(c, e, d, e.time, 'day')) : [el('div', { class: 'empty' }, 'Nessun evento in questo giorno')]));
+  body.replaceChildren(...dayRows(d, 'day'));
   body.scrollTop = top;
 }
 function renderList(toNow) {
@@ -1801,6 +1850,7 @@ async function newEvent(day, c, from) {
   if (!c) { await createCal(); c = calendars()[0]; if (!c) return; }
   go({ view: 'event', cal: c.id, id: null, day, from });
 }
+$('#monthAdd').addEventListener('click', () => newEvent(state.sel, firstCal(), 'month'));
 $('#dayAdd').addEventListener('click', () => newEvent(state.day, firstCal(), 'day'));
 $('#listAdd').addEventListener('click', () => newEvent(today(), cals.get(state.cal), 'list'));
 
@@ -2034,6 +2084,7 @@ async function commitEvent() {
     const was = snoozed(d.cal, orig.id, d.day), day = dn(v.date);
     if (was && (target.id !== d.cal || state.picked !== orig.id || day !== d.day)) { keepSnooze(d.cal, orig.id, d.day, 0); keepSnooze(target.id, state.picked, day, was.ts); }
   }
+  if (!wide() && d.from !== 'list') select(s); // the event just saved is there under the month
   LS.set('lastCal', target.id);
   draft = null;
   if (target.hidden) toast(`Salvato in “${target.name}”, che ora è nascosto`);
@@ -2067,7 +2118,7 @@ function tick() {
   }
   for (const f of fireCache.list) if (f.ts > from && f.ts <= now) notify(f);
   if (state.view === 'event' && draft && draft.look) draft.look();
-  if (dayShown !== today()) { dayShown = today(); calSig = ''; refresh(); }
+  if (dayShown !== today()) { if (state.sel === dayShown) state.sel = today(); dayShown = today(); calSig = ''; refresh(); }
   lastTick = now;
 }
 let dayShown = today();
@@ -2177,7 +2228,7 @@ async function importArchive(man, found) {
 }
 
 /* =================== settings =================== */
-const VERSION = '23'; // filled in by build.py with the number in sw.js
+const VERSION = '24'; // filled in by build.py with the number in sw.js
 let setAnim = null;
 const trial = () => !!(window.claude && window.claude.use); // the page is open inside Claude, not at its own address
 function openSettings() {
@@ -2351,10 +2402,10 @@ addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'Enter') && state.view === 'event') { e.preventDefault(); if (!$('#evSave').disabled) $('#evSave').click(); return; }
   if (!typing && state.view === 'month' && !e.ctrlKey && !e.metaKey && !e.altKey && $('#settingsPane').classList.contains('hidden')) { if (e.key === 'ArrowLeft' || e.key === 'PageUp') step(-1); if (e.key === 'ArrowRight' || e.key === 'PageDown') step(1); }
 });
-matchMedia('(min-width: 860px)').addEventListener('change', () => { calSig = ''; if (wide() && state.view === 'cals') go({ view: 'month' }, true); else refresh(); });
+WIDE.addEventListener('change', () => { calSig = ''; if (wide() && state.view === 'cals') go({ view: 'month' }, true); else refresh(); });
 addEventListener('beforeunload', e => { if (draftChanged()) e.preventDefault(); });
 async function start() {
-  const T = parts(today()); state.y = T.y; state.m = T.m;
+  const T = parts(today()); state.y = T.y; state.m = T.m; state.sel = today();
   const okDb = await store.open();
   for (const r of (await store.all().catch(() => null)) || []) { files.set(r.path, r); if (!r.deleted) load(r.path, r.text); }
   if (!okDb) toast('Questo browser non permette di salvare i dati: quello che scrivi andrà perso alla chiusura', true);

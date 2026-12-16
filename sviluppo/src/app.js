@@ -23,7 +23,7 @@ function colorPicker(cur, pickFn, withDefault = false) {
 
 /* =================== dialogs and menus =================== */
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-const wide = () => matchMedia('(min-width: 860px)').matches;
+const WIDE = matchMedia('(min-width: 860px) and (min-height: 521px), (min-width: 860px) and (pointer: fine)'), wide = () => WIDE.matches;
 const closeScrim = s => { if (reduced() || s.classList.contains('closing')) return s.remove(); s.classList.add('closing'); setTimeout(() => s.remove(), wide() ? 140 : 150); };
 const locked = () => document.documentElement.classList.contains('locked');
 function ask({ title, text, body, buttons, stack = false, focus = true, overlock = false }) {
@@ -62,7 +62,8 @@ function openMenu(anchor, items, pos = null) {
 }
 
 /* =================== navigation =================== */
-const state = { view: 'month', y: 0, m: 0, goal: null, cal: null, day: null, picked: null }; // picked: the event last opened, lit in the lists
+const state = { view: 'month', y: 0, m: 0, goal: null, cal: null, day: null, sel: null, picked: null }; // sel: the day whose events are under the month, on the phone
+// picked: the event last opened, lit in the lists
 const PANE = { cals: '#sidebar', month: '#monthPane', list: '#listPane', day: '#dayPane', event: '#eventPane' };
 const DEPTH = { cals: 0, month: 1, list: 1, day: 2, event: 3 };
 const EASE = 'cubic-bezier(.32,.45,.25,1)';
@@ -80,12 +81,13 @@ function slide(out, into, axis, dir, clean = null) {
 function show(s) { // draws a view and slides it in
   const old = { ...state };
   if (s.view === 'cals' && wide()) s = { ...s, view: 'month' };
+  if (s.view === 'day' && !wide()) { select(s.day); s = { view: 'month' }; } // on the phone a day is shown under the month
   if (s.view === 'list' && !cals.has(s.cal)) s = { view: 'month' };
   if (s.view === 'event') { if (!openEvent(s)) s = { view: 'month' }; }
   const anim = motion && !reduced();
   let ghost = null;
   if (anim && wide() && old.view === 'list' && s.view === 'list' && old.cal !== s.cal) { ghost = $('#listPane').cloneNode(true); ghost.removeAttribute('id'); $$('[id]', ghost).forEach(x => x.removeAttribute('id')); $('#app').append(ghost); ghost.style.display = 'flex'; }
-  if (s.view === 'month' || s.view === 'cals' || (s.view === 'list' && s.cal !== state.cal)) state.picked = null;
+  if ((s.view === 'month' && (wide() || old.view !== 'event')) || s.view === 'cals' || (s.view === 'list' && s.cal !== state.cal)) state.picked = null;
   state.view = s.view;
   if (s.cal) state.cal = s.cal;
   if (s.day != null) state.day = s.day;
@@ -228,7 +230,7 @@ function buildMonth(y, m) {
   const box = el('div', { class: 'month', 'data-m': `${y}-${m}` });
   for (let d = a; d <= b; d++) {
     const P = parts(d), evs = map.get(d) || [];
-    const cell = el('button', { class: 'cell' + (P.m !== m ? ' out' : '') + (d === t ? ' today' : '') + (wdOf(d) === 7 ? ' sun' : '') + (d === state.goal ? ' goal' : ''), 'data-d': d, 'aria-label': `${longDate(d)}${evs.length ? ', ' + plural(evs.length, 'evento', 'eventi') : ''}`, onclick: () => openDay(d) }, el('span', { class: 'num' }, P.d));
+    const cell = el('button', { class: 'cell' + (P.m !== m ? ' out' : '') + (d === t ? ' today' : '') + (wdOf(d) === 7 ? ' sun' : '') + (d === state.goal ? ' goal' : '') + (d === state.sel && P.m === m ? ' sel' : ''), 'data-d': d, 'aria-label': `${longDate(d)}${evs.length ? ', ' + plural(evs.length, 'evento', 'eventi') : ''}`, onclick: () => openDay(d) }, el('span', { class: 'num' }, P.d));
     if (evs.length && big) {
       const n = evs.length <= room ? evs.length : Math.max(0, room - 1);
       const chips = evs.slice(0, n).map(({ c, e }) => el('span', { class: 'chip' + (e.time ? '' : ' full'), style: tint(c.color), title: titleOf(e) }, e.time ? el('b', {}, e.time) : null, titleOf(e)));
@@ -243,7 +245,7 @@ function buildMonth(y, m) {
 }
 let monthAnim = null;
 function monthTitle() { const b = $('#monthTitle'); b.textContent = `${cap(MONTHS[state.m - 1])} ${state.y}`; b.append(icon('down')); }
-function renderMonth() { if (monthAnim) monthAnim(); if (drag) return; monthTitle(); $('#months').replaceChildren(buildMonth(state.y, state.m)); }
+function renderMonth() { if (monthAnim) monthAnim(); if (drag) return; monthTitle(); $('#months').replaceChildren(buildMonth(state.y, state.m)); renderAgenda(); }
 // goes to another month, sliding sideways; x = where the finger left the page
 function toMonth(y, m, x = 0, next = null) {
   if (monthAnim) monthAnim();
@@ -251,7 +253,9 @@ function toMonth(y, m, x = 0, next = null) {
   if (!dir) return renderMonth();
   const box = $('#months'), old = box.firstElementChild;
   state.y = y; state.m = m; monthTitle();
-  const neu = next || buildMonth(y, m);
+  const P = parts(state.sel), T = parts(today());
+  if (P.y !== y || P.m !== m) state.sel = T.y === y && T.m === m ? today() : ymd(y, m, 1); // another month: its first day, or today
+  const neu = next || buildMonth(y, m); if (next) markSel(next); renderAgenda();
   if (!motion || reduced() || !old || !box.clientWidth) { box.replaceChildren(neu); return; }
   if (!next) box.append(neu);
   const w = box.clientWidth, o = { duration: Math.max(160, (wide() ? 290 : 470) * (1 - Math.abs(x) / w * .6)), easing: EASE, fill: 'both' };
@@ -263,7 +267,8 @@ function toMonth(y, m, x = 0, next = null) {
 const step = k => { state.goal = null; const n = shift(state.y, state.m, k); toMonth(n.y, n.m); };
 $('#prevM').addEventListener('click', () => step(-1));
 $('#nextM').addEventListener('click', () => step(1));
-function jump(day, mark = true) { state.goal = mark ? day : null; const P = parts(day); if (P.y === state.y && P.m === state.m) renderMonth(); else toMonth(P.y, P.m); }
+function select(day) { const P = parts(day); state.sel = day; state.y = P.y; state.m = P.m; }
+function jump(day, mark = true) { state.goal = mark && wide() ? day : null; state.sel = day; const P = parts(day); if (P.y === state.y && P.m === state.m) renderMonth(); else toMonth(P.y, P.m); }
 $('#todayBtn').addEventListener('click', () => jump(today(), false));
 // swipe: the page follows the finger, with the next month beside it
 let drag = null;
@@ -321,12 +326,28 @@ function evRow(c, e, day, sub, from) {
     el('span', { class: 'lead' + (sub && !e.notify ? ' mid' : '') }, el('span', { class: 'dot' }, el('i')), e.notify ? el('span', { class: 'nb' + (c.muted ? '' : ' on'), role: 'img', 'aria-label': c.muted ? 'Notifiche del calendario disattivate' : 'Con notifica', title: c.muted ? 'Notifiche del calendario disattivate' : 'Con notifica' }, icon('bell')) : null),
     el('span', { class: 'tx' }, el('span', { class: 'tt', style: 'display:block' }, titleOf(e)), sub ? el('span', { class: 'sb', style: 'display:block' }, sub) : null));
 }
-const openDay = d => { state.goal = null; go({ view: 'day', day: d }); };
+// on the computer a day opens its own screen; on the phone its events are in the lower half
+const openDay = d => {
+  state.goal = null;
+  if (wide()) return go({ view: 'day', day: d });
+  if (d === state.sel) return;
+  state.picked = null; state.sel = d;
+  const P = parts(d); if (P.y !== state.y || P.m !== state.m) return toMonth(P.y, P.m);
+  markSel($('#months').firstElementChild); renderAgenda();
+};
+function markSel(box) { $$('.cell.sel', box).forEach(x => x.classList.remove('sel')); const c = $(`.cell[data-d="${state.sel}"]:not(.out)`, box); if (c) c.classList.add('sel'); }
+const dayRows = (d, from) => { const evs = eventsBetween(d, d).get(d) || []; return evs.length ? evs.map(({ c, e }) => evRow(c, e, d, e.time, from)) : [el('div', { class: 'empty' }, 'Nessun evento in questo giorno')]; };
+let agendaDay = null;
+function renderAgenda() {
+  if (wide() || state.sel == null) return;
+  const d = state.sel, body = $('#agendaBody'), top = d === agendaDay ? body.scrollTop : 0; agendaDay = d;
+  $('#agendaTitle').textContent = cap(longDate(d)) + (d === today() ? ' · oggi' : '');
+  body.replaceChildren(...dayRows(d, 'month')); body.scrollTop = top;
+}
 function renderDay() {
   const d = state.day, body = $('#dayBody'), top = body.scrollTop;
   $('#dayTitle').textContent = cap(longDate(d)) + (d === today() ? ' · oggi' : '');
-  const evs = eventsBetween(d, d).get(d) || [];
-  body.replaceChildren(...(evs.length ? evs.map(({ c, e }) => evRow(c, e, d, e.time, 'day')) : [el('div', { class: 'empty' }, 'Nessun evento in questo giorno')]));
+  body.replaceChildren(...dayRows(d, 'day'));
   body.scrollTop = top;
 }
 function renderList(toNow) {
@@ -352,6 +373,7 @@ async function newEvent(day, c, from) {
   if (!c) { await createCal(); c = calendars()[0]; if (!c) return; }
   go({ view: 'event', cal: c.id, id: null, day, from });
 }
+$('#monthAdd').addEventListener('click', () => newEvent(state.sel, firstCal(), 'month'));
 $('#dayAdd').addEventListener('click', () => newEvent(state.day, firstCal(), 'day'));
 $('#listAdd').addEventListener('click', () => newEvent(today(), cals.get(state.cal), 'list'));
 
@@ -585,6 +607,7 @@ async function commitEvent() {
     const was = snoozed(d.cal, orig.id, d.day), day = dn(v.date);
     if (was && (target.id !== d.cal || state.picked !== orig.id || day !== d.day)) { keepSnooze(d.cal, orig.id, d.day, 0); keepSnooze(target.id, state.picked, day, was.ts); }
   }
+  if (!wide() && d.from !== 'list') select(s); // the event just saved is there under the month
   LS.set('lastCal', target.id);
   draft = null;
   if (target.hidden) toast(`Salvato in “${target.name}”, che ora è nascosto`);
@@ -618,7 +641,7 @@ function tick() {
   }
   for (const f of fireCache.list) if (f.ts > from && f.ts <= now) notify(f);
   if (state.view === 'event' && draft && draft.look) draft.look();
-  if (dayShown !== today()) { dayShown = today(); calSig = ''; refresh(); }
+  if (dayShown !== today()) { if (state.sel === dayShown) state.sel = today(); dayShown = today(); calSig = ''; refresh(); }
   lastTick = now;
 }
 let dayShown = today();
@@ -902,10 +925,10 @@ addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'Enter') && state.view === 'event') { e.preventDefault(); if (!$('#evSave').disabled) $('#evSave').click(); return; }
   if (!typing && state.view === 'month' && !e.ctrlKey && !e.metaKey && !e.altKey && $('#settingsPane').classList.contains('hidden')) { if (e.key === 'ArrowLeft' || e.key === 'PageUp') step(-1); if (e.key === 'ArrowRight' || e.key === 'PageDown') step(1); }
 });
-matchMedia('(min-width: 860px)').addEventListener('change', () => { calSig = ''; if (wide() && state.view === 'cals') go({ view: 'month' }, true); else refresh(); });
+WIDE.addEventListener('change', () => { calSig = ''; if (wide() && state.view === 'cals') go({ view: 'month' }, true); else refresh(); });
 addEventListener('beforeunload', e => { if (draftChanged()) e.preventDefault(); });
 async function start() {
-  const T = parts(today()); state.y = T.y; state.m = T.m;
+  const T = parts(today()); state.y = T.y; state.m = T.m; state.sel = today();
   const okDb = await store.open();
   for (const r of (await store.all().catch(() => null)) || []) { files.set(r.path, r); if (!r.deleted) load(r.path, r.text); }
   if (!okDb) toast('Questo browser non permette di salvare i dati: quello che scrivi andrà perso alla chiusura', true);
