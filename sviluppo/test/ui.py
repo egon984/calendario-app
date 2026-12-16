@@ -77,9 +77,21 @@ with sync_playwright() as pw:
     day(p, 22); p.click('.ev:has-text("Palestra")'); wait(p, 700); p.click('#evDel'); wait(p, 200); p.click('.dialog >> text=Solo questo'); wait(p, 700); ok('2027-01-22' in [x for y in ev(p) for x in y['ex']], 'eliminato solo questo')
     p.click('.toast button'); wait(p, 300); ok('2027-01-22' not in [x for y in ev(p) for x in y['ex']], 'annulla'); back(p)
     # all: the whole series moves by one day
-    p.click('#prevM'); wait(p, 500); day(p, 7); p.click('.ev:has-text("Riunione")'); wait(p, 700); p.fill('#evDate', '2026-12-08'); p.dispatch_event('#evDate', 'change'); ok('secondo martedì' in p.inner_text('#repText'), 'la regola segue la data'); save(p)
+    p.click('#prevM'); wait(p, 500); day(p, 7); p.click('.ev:has-text("Riunione")'); wait(p, 700); p.fill('#evDate', '2026-12-08'); p.dispatch_event('#evDate', 'change'); p.evaluate('document.activeElement.blur()'); wait(p, 300); ok('secondo martedì' in p.inner_text('#repText'), 'la regola segue la data'); save(p)
     r = [x for x in ev(p) if x['title'] == 'Riunione']; ok(len(r) == 1 and r[0]['rrule'] == 'FREQ=MONTHLY;BYDAY=2TU', str(r)); ok(r[0]['date'] == '2026-12-08', 'spostata ' + r[0]['date'])
     back(p)
+    # the wheel of the iPhone: many changes while the field is open, which must stay the same field
+    day(p, 23); p.click('#dayAdd'); wait(p, 700); new(p, 'Ruota', time='10:00'); p.click('#addAlert'); p.select_option('select[aria-label=Ripetizione]', 'w'); p.click('text=In una data')
+    for sel_, vals in (('#evNotify', ['09:59', '09:45', '08:45']), ('#evUntil', ['2027-02-01', '2027-03-01', '2027-03-10']), ('#evTime', ['11:00', '12:00', '12:30']), ('#evDate', ['2026-12-24', '2026-12-25'])):
+        p.focus(sel_); p.evaluate("s=>{window.was=document.querySelector(s)}", sel_)
+        for x in vals: p.evaluate("([s,x])=>{const i=document.querySelector(s);i.value=x;i.dispatchEvent(new Event('input',{bubbles:true}));i.dispatchEvent(new Event('change',{bubbles:true}))}", [sel_, x]); wait(p, 400)
+        ok(p.evaluate("s=>document.activeElement===window.was&&document.querySelector(s)===window.was", sel_), 'il selettore resta aperto ' + sel_); p.evaluate('document.activeElement.blur()'); wait(p, 300); ok(p.input_value(sel_) == vals[-1], 'valore tenuto ' + sel_)
+    ok(p.locator('.seg:has-text("Notifica (08:45)")').count() == 1 and 'venerdì, fino al 10 marzo 2027' in p.inner_text('#repText'), 'resto aggiornato ' + p.inner_text('#repText'))
+    p.focus('.alert input'); p.fill('.alert input', '20'); p.click('[aria-label="Togli questo avviso"]'); wait(p, 400); ok(p.locator('.alert').count() == 0, 'il tocco dopo la scrittura non si perde')
+    p.focus('#evNotify'); p.evaluate("(()=>{const i=document.querySelector('#evNotify');i.value='07:15';i.dispatchEvent(new Event('change',{bubbles:true}))})()"); save(p); r = [x for x in ev(p) if x['title'] == 'Ruota'][0]; ok((r['notify'], r['time'], r['date'], r['rrule']) == ('07:15', '12:30', '2026-12-25', 'FREQ=WEEKLY;BYDAY=FR;UNTIL=20270310'), 'salvato subito dopo la rotella ' + str(r)); p.evaluate("dropEvent(calendars()[0],'%s')" % r['id']); back(p)
+    # deleting asks first
+    day(p, 23); p.click('#dayAdd'); wait(p, 700); new(p, 'Da togliere', time='10:00'); save(p); p.click('.ev:has-text("Da togliere")'); wait(p, 700); p.click('#evDel'); wait(p, 200); p.screenshot(path=SHOT + '/d-elimina.png'); ok('Eliminare “Da togliere”?' in p.inner_text('.dialog'), 'chiede conferma'); p.click('.dialog >> text=Annulla'); wait(p, 300); ok(p.evaluate('state.view') == 'event' and any(x['title'] == 'Da togliere' for x in ev(p)), 'annullato: resta')
+    p.click('#evDel'); wait(p, 200); p.click('.dialog .danger'); wait(p, 700); ok(p.evaluate('state.view') == 'day' and not any(x['title'] == 'Da togliere' for x in ev(p)), 'eliminato dopo la conferma'); back(p)
     # unsaved changes
     day(p, 20); p.click('#dayAdd'); wait(p, 700); p.fill('#evTitle', 'Bozza'); p.go_back(); wait(p, 300); ok(p.locator('.dialog').count() == 1 and p.evaluate('state.view') == 'event', 'chiede prima di uscire'); p.click('text=Non salvare'); wait(p, 800); ok(p.evaluate('state.view') == 'day', 'esce senza salvare'); back(p)
     p.evaluate("go({view:'month'})"); wait(p, 400)

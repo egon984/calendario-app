@@ -386,13 +386,20 @@ function renderEvent() {
   const cbox = el('div', { class: 'colsel' }), pickCal = sel(calendars().map(c => [c.id, c.name]), v.cal, k => { v.cal = k; color(); check(); }, 'Calendario'), color = () => cbox.setAttribute('style', '--c:' + cals.get(v.cal).color);
   cbox.append(pickCal); color();
   const when = el('div'), rep = el('div'), bell = el('div');
+  // the iPhone reports every turn of the wheel as a choice, and drawing the form again would close it: the value is kept
+  // at once, the rest is drawn when the field is left (a moment later, so as not to pull away what is being tapped)
+  let stale = false;
+  const settle = () => { stale = true; check(); setTimeout(freshen, 250); };
+  const busy = () => { const a = document.activeElement; return !!a && body.contains(a) && a.matches('input, select'); };
+  const freshen = () => { if (!stale || !draft || draft.v !== v || !body.contains(rep) || busy()) return; stale = false; drawRep(); drawBell(); check(); };
+  for (const part of [when, rep, bell]) part.addEventListener('focusout', () => setTimeout(freshen, 250));
   const drawWhen = () => when.replaceChildren(
     seg([['t', "Orario dell'evento"], ['a', 'Tutto il giorno']], v.allday ? 'a' : 't', k => {
       if (v.allday === (k === 'a')) return;
       v.allday = k === 'a'; if (v.allday) v.notify = '09:00'; else v.notify = v.time; // a fresh start for the notification time, which can be changed below
       drawWhen(); drawBell(); check();
     }, 'Tipo di evento'),
-    el('div', { class: 'cols', style: 'margin-top:12px' }, dateInput(v.date, d => { followDate(d); drawRep(); drawBell(); check(); }, 'Data', 'evDate'), v.allday ? null : timeInput(v.time, x => { if (v.notify === v.time) v.notify = x; v.time = x; drawBell(); check(); }, "Ora dell'evento", 'evTime')));
+    el('div', { class: 'cols', style: 'margin-top:12px' }, dateInput(v.date, d => { followDate(d); settle(); }, 'Data', 'evDate'), v.allday ? null : timeInput(v.time, x => { if (v.notify === v.time) { v.notify = x; const i = $('#evNotify'); if (i) i.value = x; } v.time = x; settle(); }, "Ora dell'evento", 'evTime')));
   // the weekday (and "first Monday") of the rule follow the date, unless they had been chosen otherwise
   const followDate = d => { const o = formDefaults(v.date), n = formDefaults(d), f = v.rep; v.date = d; if (!f || f.freq === 'x') return; if (sameSet(f.days, o.days)) f.days = n.days; if (f.pos === o.pos && f.wd === o.wd) { f.pos = n.pos; f.wd = n.wd; } };
   const drawRep = () => {
@@ -400,7 +407,7 @@ function renderEvent() {
     kids.push(sel([['', 'Mai'], ['d', 'Ogni giorno'], ['w', 'Ogni settimana'], ['m', 'Ogni mese'], ['y', 'Ogni anno'], ...(f && f.freq === 'x' ? [['x', 'Regola personalizzata (importata)']] : [])], f ? f.freq : '', k => { v.rep = k === '' ? null : k === 'x' ? f : { ...formDefaults(v.date), n: 1, until: f ? f.until : null, freq: k }; redo(); }, 'Ripetizione'));
     if (f && f.freq !== 'x') {
       const u = { d: ['giorno', 'giorni'], w: ['settimana', 'settimane'], m: ['mese', 'mesi'], y: ['anno', 'anni'] }[f.freq];
-      const n = el('input', { type: 'number', min: 1, max: 999, value: f.n, inputmode: 'numeric', 'aria-label': 'Ogni quanto', onchange: () => { f.n = Math.min(999, Math.max(1, parseInt(n.value, 10) || 1)); redo(); } });
+      const n = el('input', { type: 'number', min: 1, max: 999, value: f.n, inputmode: 'numeric', 'aria-label': 'Ogni quanto', onchange: () => { f.n = Math.min(999, Math.max(1, parseInt(n.value, 10) || 1)); n.value = f.n; settle(); } });
       kids.push(el('div', { class: 'cols', style: 'margin-top:10px' }, el('span', { class: 'fix' }, 'Ogni'), n, el('span', {}, u[f.n === 1 ? 0 : 1])));
       if (f.freq === 'w') kids.push(el('div', { class: 'wdpick' }, WDAYS.slice(1).map((d, i) => el('button', { type: 'button', 'aria-label': d, 'aria-pressed': String(f.days.includes(i + 1)), onclick: () => { const on = f.days.includes(i + 1); if (on && f.days.length === 1) return; f.days = on ? f.days.filter(x => x !== i + 1) : [...f.days, i + 1].sort(); redo(); } }, cap(d.slice(0, 3))))));
       if (f.freq === 'm' || f.freq === 'y') {
@@ -416,7 +423,7 @@ function renderEvent() {
     }
     if (f) {
       kids.push(el('span', { class: 'lb' }, 'Fine della ripetizione'), seg([['n', 'Mai'], ['d', 'In una data']], f.until ? 'd' : 'n', k => { if ((k === 'd') === !!f.until) return; f.until = k === 'd' ? iso(ymd(parts(dn(v.date)).y + 1, parts(dn(v.date)).m, parts(dn(v.date)).d)) : null; redo(); }, 'Fine della ripetizione'));
-      if (f.until) kids.push(el('div', { style: 'margin-top:10px' }, dateInput(f.until, d => { f.until = d; redo(); }, 'Ultimo giorno possibile', 'evUntil')));
+      if (f.until) kids.push(el('div', { style: 'margin-top:10px' }, dateInput(f.until, d => { f.until = d; settle(); }, 'Ultimo giorno possibile', 'evUntil')));
       const s = realStart(v);
       kids.push(el('p', { class: 'hint', id: 'repText' }, s == null ? 'Con queste scelte l’evento non cade mai: controlla la data di fine.' : ruleText({ date: iso(s), rrule: ruleOf(v) }) + '.' + (s !== dn(v.date) ? ` La prima volta sarà ${longDate(s)}.` : '')));
     }
@@ -426,13 +433,13 @@ function renderEvent() {
     const kids = [el('button', { type: 'button', class: 'switch', id: 'evOn', role: 'checkbox', 'aria-checked': String(v.on), onclick: () => { v.on = !v.on; drawBell(); check(); } }, el('span', {}, 'Notifica'), el('i'))];
     if (v.on) {
       const s = realStart(v), day = s == null ? dn(v.date) : s, e = draftEvent(v), past = ts => ts <= Date.now();
-      kids.push(el('div', { class: 'cols', style: 'margin-top:10px' }, el('span', {}, 'Orario della notifica'), timeInput(v.notify, x => { v.notify = x; drawBell(); check(); }, 'Orario della notifica', 'evNotify')));
+      kids.push(el('div', { class: 'cols', style: 'margin-top:10px' }, el('span', {}, 'Orario della notifica'), timeInput(v.notify, x => { v.notify = x; settle(); }, 'Orario della notifica', 'evNotify')));
       if (v.alerts.length) kids.push(el('span', { class: 'lb' }, 'Avvisi precedenti'));
       if (v.alerts.length && !v.allday && v.notify !== v.time) kids.push(el('p', { class: 'hint', style: 'margin:0 0 6px' }, 'Conta gli avvisi da:'), seg([['event', `Ora dell'evento (${v.time})`], ['notify', `Notifica (${v.notify})`]], v.base, k => { v.base = k; drawBell(); check(); }, 'Conta gli avvisi da'));
       v.alerts.forEach((a, i) => {
         const line = el('p', { class: 'when' });
         const tell = () => { const ts = alertTime({ ...e, alerts: v.alerts }, day, a), d = new Date(ts); line.textContent = `${cap(longDate(ymd(d.getFullYear(), d.getMonth() + 1, d.getDate())))}, ${p2(d.getHours())}:${p2(d.getMinutes())}${past(ts) ? ' (già passato)' : ''}`; };
-        const n = el('input', { type: 'number', min: 1, max: 999, value: a.n, inputmode: 'numeric', 'aria-label': `Avviso ${i + 1}: quanto prima`, oninput: () => { const x = parseInt(n.value, 10); if (x > 0 && x < 1000) { a.n = x; tell(); check(); } }, onchange: () => { n.value = a.n; drawBell(); } });
+        const n = el('input', { type: 'number', min: 1, max: 999, value: a.n, inputmode: 'numeric', 'aria-label': `Avviso ${i + 1}: quanto prima`, oninput: () => { const x = parseInt(n.value, 10); if (x > 0 && x < 1000) { a.n = x; tell(); check(); } }, onchange: () => { n.value = a.n; settle(); } });
         tell();
         kids.push(el('div', { class: 'alert' }, el('div', { class: 'cols' }, n, sel(Object.entries(UNITS).map(([k, u]) => [k, u[a.n === 1 ? 0 : 1]]), a.u, k => { a.u = k; drawBell(); check(); }, 'Unità di tempo'), el('span', { class: 'fix' }, 'prima'),
           el('button', { type: 'button', class: 'icon-btn fix', 'aria-label': 'Togli questo avviso', title: 'Togli', onclick: () => { v.alerts.splice(i, 1); drawBell(); check(); } }, icon('x'))), line));
@@ -450,8 +457,8 @@ function renderEvent() {
   body.scrollTop = 0; check(); setTimeout(grow); requestAnimationFrame(grow);
   if (!draft.orig && wide()) setTimeout(() => title.focus({ preventScroll: true }), 320);
 }
-function dateInput(val, fn, label, id) { const i = el('input', { type: 'date', id, value: val, min: '1900-01-01', max: '2999-12-31', 'aria-label': label, onchange: () => { if (isIso(i.value) && i.value >= '1900' && i.value < '3000') fn(i.value); else i.value = val; } }); return i; }
-function timeInput(val, fn, label, id) { const i = el('input', { type: 'time', id, value: val, 'aria-label': label, onchange: () => { if (isTime(i.value)) fn(i.value); else i.value = val; } }); return i; }
+function dateInput(val, fn, label, id) { const i = el('input', { type: 'date', id, value: val, min: '1900-01-01', max: '2999-12-31', 'aria-label': label, onchange: () => { if (isIso(i.value) && i.value >= '1900' && i.value < '3000') fn(i.value); else i.value = val; val = i.value; } }); return i; }
+function timeInput(val, fn, label, id) { const i = el('input', { type: 'time', id, value: val, 'aria-label': label, onchange: () => { if (isTime(i.value)) fn(i.value); else i.value = val; val = i.value; } }); return i; }
 
 // which of the repeated days a change is for: 'one', 'next' (this and the following), 'all', or null
 function askScope(what, e, day, canOne) {
@@ -509,8 +516,9 @@ $('#evSave').addEventListener('click', async () => { if (draft && await commitEv
 async function deleteEvent() {
   const d = draft, c = cals.get(d.cal), e = c && c.events.get(d.orig.id);
   if (!e) return closeEvent();
-  const scope = e.rrule ? await askScope('Cosa vuoi eliminare?', e, d.day, true) : 'all';
-  if (!scope) return;
+  const scope = e.rrule ? await askScope('Cosa vuoi eliminare?', e, d.day, true)
+    : await ask({ title: `Eliminare “${titleOf(e)}”?`, text: cap(longDate(d.day)) + (e.time ? ', ' + e.time : ''), buttons: [CANCEL, { label: 'Elimina', value: 'all', danger: true }] });
+  if (!scope || draft !== d) return;
   withUndo(scope === 'all' && e.rrule ? 'Eventi eliminati' : scope === 'next' ? 'Eventi eliminati' : 'Evento eliminato', () => { if (scope === 'one') skipDay(c, e, d.day); else if (scope === 'next') cutBefore(c, e, d.day); else dropEvent(c, e.id); });
   closeEvent();
 }
