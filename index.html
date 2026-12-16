@@ -1031,7 +1031,7 @@ const gh = {
   async write(path, text, ver) { return (await this.req('PUT', '/contents/' + path, { message: (ver ? 'Aggiorna ' : 'Crea ') + path, content: b64enc(text), ...(ver ? { sha: ver } : {}) })).content.sha; },
   remove(path, ver) { return this.req('DELETE', '/contents/' + path, { message: 'Elimina ' + path, sha: ver }); },
 };
-const DBX_KEY = ''; // the "App key" of the app registered on dropbox.com/developers; empty = no Dropbox button
+const DBX_KEY = 'ntb9tsy2cx2mtgy'; // the "App key" of the app registered on dropbox.com/developers; empty = no Dropbox button
 const b64url = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const asciiJSON = v => JSON.stringify(v).replace(/[\u007f-￿]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 const dbx = {
