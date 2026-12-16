@@ -25,12 +25,13 @@ function colorPicker(cur, pickFn, withDefault = false) {
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const wide = () => matchMedia('(min-width: 860px)').matches;
 const closeScrim = s => { if (reduced() || s.classList.contains('closing')) return s.remove(); s.classList.add('closing'); setTimeout(() => s.remove(), wide() ? 140 : 150); };
-function ask({ title, text, body, buttons, stack = false, focus = true }) {
+const locked = () => document.documentElement.classList.contains('locked');
+function ask({ title, text, body, buttons, stack = false, focus = true, overlock = false }) {
   return new Promise(resolve => {
-    const was = document.activeElement, scrim = el('div', { class: 'scrim' });
+    const was = document.activeElement, scrim = el('div', { class: 'scrim' + (overlock ? ' overlock' : '') });
     const close = v => { document.removeEventListener('keydown', key, true); closeScrim(scrim); if (was && was.isConnected) was.focus({ preventScroll: true }); resolve(v); };
     const key = e => {
-      if (scrim !== $$('.scrim:not(.closing)').pop()) return;
+      if (scrim !== $$('.scrim:not(.closing)').pop() || (locked() && !overlock)) return;
       if (e.key === 'Escape') { e.stopPropagation(); close(null); }
       if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); const p = $('.btns .primary', scrim); if (p) p.click(); }
       if (e.key === 'Tab') { const f = $$('button,input,select,textarea', scrim).filter(x => !x.disabled && x.offsetParent); const a = f[0], z = f[f.length - 1]; if (e.shiftKey ? document.activeElement === a : document.activeElement === z) { e.preventDefault(); (e.shiftKey ? z : a).focus(); } }
@@ -544,7 +545,7 @@ function system(title, o) {
   if (swReg) swReg.showNotification(title, o).catch(() => {}); else try { new Notification(title, o); } catch {}
 }
 setInterval(tick, 5000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { tick(); if (synced()) syncNow(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { lockNow(); if (synced() && pending()) syncNow(); return; } if (locked()) unlock(true); tick(); if (synced()) syncNow(); });
 addEventListener('online', () => syncNow());
 function syncHint() { if (synced()) scheduleSync(800); }
 
@@ -670,18 +671,96 @@ function renderSettings() {
       synced() ? null : hint('I calendari sono salvati solo in questo browser. Esporta l’archivio ogni tanto' + (trial() ? '.' : ', oppure collega un servizio: gli eventi che hai qui verranno caricati.')),
       isGH() && LS.get('private', true) === false ? el('div', { class: 'warn' }, `Attenzione: ${cfg.repo} è pubblico, chiunque può leggere i tuoi eventi. Rendilo privato su GitHub.`) : null,
       trial() ? el('div', { class: 'warn' }, 'In questa pagina di prova la sincronizzazione non può funzionare: si potrà collegare quando l’app sarà sul suo indirizzo definitivo.') : null,
-      trial() ? null : DBX_KEY && !isDbx() ? el('div', { class: 'row-btns' }, el('button', { class: isGH() ? '' : 'primary', id: 'dbxBtn', onclick: connectDropbox }, isGH() ? 'Passa a Dropbox' : 'Collega Dropbox')) : null,
+      trial() ? null : DBX_KEY && !isDbx() ? el('div', { class: 'row-btns' }, el('button', { class: isGH() ? '' : 'primary', id: 'dbxBtn', onclick: () => connectDropbox() }, isGH() ? 'Passa a Dropbox' : 'Collega Dropbox')) : null,
       trial() ? null : el('details', { open: isGH() }, el('summary', {}, 'Repository GitHub'), el('label', { class: 'lb' }, 'Repository (utente/nome)', repo), el('span', { class: 'lb' }, 'Token di accesso'), el('div', { class: 'cols' }, tok, showB),
         el('div', { class: 'row-btns' }, el('button', { class: 'primary', id: 'ghBtn', onclick: e => connectGH(repo.value, tok.value, e.currentTarget) }, 'Salva e collega')),
         el('ol', {}, ['Crea un repository privato, per esempio «calendario».', 'Su GitHub: Settings → Developer settings → Fine-grained tokens → Generate new token.', 'In «Repository access» scegli solo quel repository; in «Permissions» imposta Contents su «Read and write».', 'Copia il token e incollalo qui. Resta solo su questo dispositivo.'].map(t => el('li', {}, t)))),
-      synced() ? el('div', { class: 'row-btns' }, el('button', { class: 'danger', id: 'offBtn', onclick: disconnect }, 'Scollega')) : null));
+      synced() ? el('div', { class: 'row-btns' }, el('button', { class: 'danger', id: 'offBtn', onclick: disconnect }, 'Scollega')) : null),
+    ...(trial() ? [] : [mirrorGroup(), lockGroup()]));
 }
+function mirrorGroup() {
+  const m = cfg.mirror, box = el('div', { class: 'group', id: 'mirrorGroup' }, el('h3', {}, 'Copia di sicurezza'),
+    el('p', { class: 'hint' }, 'Ogni modifica viene inviata anche a un secondo servizio, come copia sempre aggiornata. L’app non la rilegge mai: i file cambiati lì vengono sovrascritti.'));
+  if (m) {
+    box.append(el('div', { class: 'state', style: 'margin-top:10px' }, m.kind === 'github' ? `Copia su GitHub (${m.repo})` : `Copia su Dropbox${m.email ? ` (${m.email})` : ''}`),
+      el('p', { class: 'hint', id: 'mirrorWhen' }, mirror.running ? 'Copia in corso…' : mirror.err || (mirror.at ? 'Ultima copia: ' + new Date(mirror.at).toLocaleString('it-IT', { dateStyle: 'medium', timeStyle: 'short' }) : 'Non ancora copiato')),
+      el('div', { class: 'row-btns' }, el('button', { id: 'mirrorNow', onclick: () => { mirror.sig = null; mirror.err = null; if (synced() && !net.loaded) syncNow(); else mirrorNow(); } }, 'Copia ora'), el('button', { class: 'danger', id: 'mirrorStop', onclick: () => stopMirror() }, 'Interrompi la copia')));
+    return box;
+  }
+  if (DBX_KEY && !isDbx()) box.append(el('div', { class: 'row-btns' }, el('button', { id: 'mirrorDbx', onclick: () => connectDropbox('mirror') }, 'Copia su Dropbox')));
+  if (!isGH()) {
+    const repo = el('input', { type: 'text', id: 'mRepo', placeholder: 'utente/calendario-copia', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', autocomplete: 'off' }), tok = el('input', { type: 'password', id: 'mTok', placeholder: 'github_pat_…', autocomplete: 'off' });
+    box.append(el('details', { id: 'mirrorGh' }, el('summary', {}, 'Copia su un repository GitHub'), el('label', { class: 'lb' }, 'Repository (utente/nome)', repo), el('label', { class: 'lb' }, 'Token di accesso', tok),
+      el('p', { class: 'hint' }, 'Usa un repository privato e un token che possa leggere e scrivere solo lì (Contents: Read and write). Il token resta su questo dispositivo.'),
+      el('div', { class: 'row-btns' }, el('button', { class: 'primary', id: 'mirrorGhBtn', onclick: e => mirrorToGH(repo.value, tok.value, e.currentTarget) }, 'Avvia la copia'))));
+  }
+  return box;
+}
+function showMirror() { const g = $('#mirrorGroup'); if (g) g.replaceWith(mirrorGroup()); }
+const repoName = r => r.trim().replace(/^https?:\/\/github\.com\//, '').replace(/(\.git)?\/*$/, '');
+async function mirrorToGH(repo, token, btn) {
+  repo = repoName(repo); token = token.trim();
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return toast('Scrivi il repository come utente/nome', true);
+  if (!token) return toast('Incolla il token', true);
+  btn.disabled = true;
+  try {
+    const i = await ghClient(() => ({ repo, token })).req('GET', '');
+    if (!i.private) return toast(`${repo} è pubblico: rendilo privato prima di usarlo per la copia`, true);
+    startMirror({ kind: 'github', repo, token });
+  } catch (e) { toast(errText(e, false), true); } finally { btn.disabled = false; }
+}
+
+/* =================== lock with Face ID / Touch ID / fingerprint (a passkey of this device), off by default =================== */
+const lockCfg = () => LS.get('lock', null); // { id }
+const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const fromB64url = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+async function lockAvailable() { try { return !!(window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); } catch { return false; } }
+async function verifyOwner(signal) {
+  const res = await navigator.credentials.get({ signal, publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), rpId: location.hostname, timeout: 60000, userVerification: 'required', allowCredentials: [{ type: 'public-key', id: fromB64url(lockCfg().id) }] } });
+  if (!res || !(new Uint8Array(res.response.authenticatorData)[32] & 4)) throw new DOMException('not verified', 'NotAllowedError'); // the "user verified" flag
+}
+let unlocking = null; // the pending check, if any
+function lockNow() { if (!lockCfg() || unlocking) return; if (document.activeElement) document.activeElement.blur(); document.documentElement.classList.add('locked'); $('#lockErr').textContent = ''; }
+async function unlock(auto = false) {
+  if (!lockCfg()) { document.documentElement.classList.remove('locked'); return; }
+  if (unlocking) { if (auto) return; unlocking.abort(); } // a tap replaces a check still waiting
+  const ctl = unlocking = new AbortController(), t0 = Date.now();
+  try { await verifyOwner(ctl.signal); document.documentElement.classList.remove('locked'); $('#lockErr').textContent = ''; }
+  catch { if (!ctl.signal.aborted && !(auto && Date.now() - t0 < 1500)) $('#lockErr').textContent = 'Non sbloccato: riprova.'; } // refused at once without a tap: just wait for the button
+  finally { if (unlocking === ctl) unlocking = null; }
+}
+function lockGroup() {
+  const on = !!lockCfg(), sw = el('button', { type: 'button', class: 'switch', id: 'lockSw', role: 'checkbox', 'aria-checked': String(on), onclick: () => setLock(sw) }, el('span', {}, apple ? 'Chiedi Face ID o Touch ID all’apertura dell’app' : 'Chiedi impronta o volto all’apertura dell’app'), el('i'));
+  const box = el('div', { class: 'group hidden', id: 'lockGroup' }, el('h3', {}, 'Sicurezza'), sw, el('p', { class: 'hint' }, 'Viene chiesto ogni volta che torni nell’app. Vale solo per questo dispositivo.'));
+  lockAvailable().then(ok => box.classList.toggle('hidden', !(ok && (matchMedia('(pointer: coarse)').matches || on))));
+  return box;
+}
+async function setLock(sw) {
+  if (lockCfg()) { try { await verifyOwner(); LS.del('lock'); toast('Blocco disattivato'); } catch { toast('Per disattivare il blocco serve la verifica', true); } sw.setAttribute('aria-checked', String(!!lockCfg())); return; }
+  const name = 'Calendario: blocco';
+  try {
+    const c = await navigator.credentials.create({ publicKey: { rp: { name, id: location.hostname }, user: { id: crypto.getRandomValues(new Uint8Array(16)), name, displayName: name }, challenge: crypto.getRandomValues(new Uint8Array(32)),
+      pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' }, timeout: 60000, attestation: 'none' } });
+    LS.set('lock', { id: b64url(new Uint8Array(c.rawId)) }); toast('Blocco attivo: verrà chiesto ogni volta che torni nell’app');
+  } catch (e) { if (!(e && e.name === 'NotAllowedError')) toast('Non riesco ad attivare il blocco: ' + ((e && e.message) || e), true); }
+  sw.setAttribute('aria-checked', String(!!lockCfg()));
+}
+$('#unlockBtn').addEventListener('click', () => unlock(false));
+$('#lockReset').addEventListener('click', async () => {
+  const ok = await ask({ overlock: true, title: 'Azzerare l’app su questo dispositivo?', text: 'Per togliere il blocco senza sbloccare, l’app cancella tutto quello che conserva qui: i calendari, l’accesso a GitHub o Dropbox e le impostazioni. I calendari su GitHub o Dropbox non vengono toccati; quelli salvati solo su questo dispositivo andrebbero persi.', buttons: [CANCEL, { label: 'Cancella e azzera', value: 'ok', danger: true }] });
+  if (!ok) return;
+  clearTimeout(syncTimer); await store.run('readwrite', x => x.clear()).catch(() => {});
+  try { Object.keys(localStorage).filter(k => k.startsWith('cal.')).forEach(k => localStorage.removeItem(k)); } catch {}
+  draft = null; location.reload();
+});
 async function connectGH(repo, token, btn) {
-  repo = repo.trim().replace(/^https?:\/\/github\.com\//, '').replace(/(\.git)?\/*$/, ''); token = token.trim();
+  repo = repoName(repo); token = token.trim();
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return toast('Scrivi il repository come utente/nome', true);
   if (!token) return toast('Incolla il token', true);
   const old = { ...cfg }; Object.assign(cfg, { repo, token, dbx: null, branch: null }); btn.disabled = true;
   try { const i = await gh.req('GET', ''); LS.set('private', !!i.private); } catch (e) { const m = errText(e); Object.assign(cfg, old); btn.disabled = false; return toast(m, true); }
+  if (cfg.mirror && cfg.mirror.kind === 'github') stopMirror(true);
+  if (old.dbx) { revoke(dbx); dbx.access = null; }
   LS.set('repo', repo); LS.set('token', token); LS.del('dbx');
   if (old.repo !== repo || !old.token || old.dbx) detachFiles();
   toast(`Collegato a ${repo}`); renderSettings(); syncNow();
@@ -689,7 +768,7 @@ async function connectGH(repo, token, btn) {
 async function disconnect() {
   if (!await ask({ title: 'Scollegare questo dispositivo?', text: 'I calendari restano sia qui sia sul servizio, ma non si aggiorneranno più a vicenda. Le credenziali vengono tolte da questo dispositivo.', buttons: [CANCEL, { label: 'Scollega', value: 'ok', danger: true }] })) return;
   clearTimeout(syncTimer);
-  if (isDbx() && dbx.access) fetch('https://api.dropboxapi.com/2/auth/token/revoke', { method: 'POST', headers: { Authorization: 'Bearer ' + dbx.access } }).catch(() => {});
+  if (isDbx()) revoke(dbx);
   Object.assign(cfg, { token: '', dbx: null }); LS.del('token'); LS.del('dbx'); dbx.access = null;
   detachFiles(); renderSettings(); showNet();
 }
@@ -701,21 +780,27 @@ async function prepPkce() {
   pkce = { verifier, challenge: b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)))), state: b64url(crypto.getRandomValues(new Uint8Array(12))) };
 }
 const homeApp = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-async function connectDropbox() {
+async function connectDropbox(purpose = 'main') {
   if (!pkce) return prepPkce();
   const p = pkce, paste = homeApp(); pkce = null;
   const url = 'https://www.dropbox.com/oauth2/authorize?' + new URLSearchParams({ client_id: DBX_KEY, response_type: 'code', code_challenge: p.challenge, code_challenge_method: 'S256', token_access_type: 'offline', ...(paste ? {} : { state: p.state, redirect_uri: location.origin + location.pathname }) });
-  if (!paste) { LS.set('pkce', p); location.assign(url); return; }
+  if (!paste) { LS.set('pkce', { ...p, purpose }); location.assign(url); return; }
   window.open(url, '_blank');
   const inp = el('input', { type: 'text', autocomplete: 'off', autocapitalize: 'off' });
   const ok = await ask({ title: 'Collega Dropbox', text: 'Nella pagina di Dropbox che si è aperta accedi e tocca «Consenti», poi copia il codice e incollalo qui.', body: el('label', { class: 'lb' }, 'Codice', inp), buttons: [CANCEL, { label: 'Collega', value: 'ok', primary: true }] });
-  prepPkce(); if (ok && inp.value.trim()) finishDropbox(inp.value.trim(), p.verifier, null);
+  prepPkce(); if (ok && inp.value.trim()) finishDropbox(inp.value.trim(), p.verifier, null, purpose);
 }
-async function finishDropbox(code, verifier, redirect) {
+async function finishDropbox(code, verifier, redirect, purpose = 'main') {
   let d; try {
     const res = await fetch('https://api.dropboxapi.com/oauth2/token', { method: 'POST', cache: 'no-store', body: new URLSearchParams({ code, grant_type: 'authorization_code', code_verifier: verifier, client_id: DBX_KEY, ...(redirect ? { redirect_uri: redirect } : {}) }) });
     d = await res.json(); if (!res.ok || !d.refresh_token) throw 0;
   } catch { toast('Dropbox non ha accettato il collegamento: riprova', true); return; }
+  if (purpose === 'mirror') {
+    const m = { kind: 'dropbox', refresh: d.refresh_token, email: '' }, x = dbxClient(() => m); x.access = d.access_token; x.exp = Date.now() + (d.expires_in || 14400) * 1000;
+    try { m.email = (await x.call('rpc', 'users/get_current_account')).email || ''; } catch {}
+    startMirror(m); openSettings(); return;
+  }
+  if (cfg.mirror && cfg.mirror.kind === 'dropbox') stopMirror(true);
   Object.assign(cfg, { token: '', dbx: { refresh: d.refresh_token, email: '' } }); LS.del('token'); dbx.access = d.access_token; dbx.exp = Date.now() + (d.expires_in || 14400) * 1000;
   try { cfg.dbx.email = (await dbx.call('rpc', 'users/get_current_account')).email || ''; } catch {}
   LS.set('dbx', cfg.dbx); detachFiles(); toast('Collegato a Dropbox'); openSettings(); syncNow();
@@ -723,7 +808,7 @@ async function finishDropbox(code, verifier, redirect) {
 
 /* =================== start =================== */
 addEventListener('keydown', e => {
-  if ($('.scrim:not(.closing)')) return;
+  if (locked() || $('.scrim:not(.closing)')) return;
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
   if (e.key === 'Escape') { if (!$('#settingsPane').classList.contains('hidden')) hideSettings(); else if (state.view === 'day' || state.view === 'event') back(); return; }
   if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'Enter') && state.view === 'event') { e.preventDefault(); if (!$('#evSave').disabled) $('#evSave').click(); return; }
@@ -737,15 +822,18 @@ async function start() {
   for (const r of (await store.all().catch(() => null)) || []) { files.set(r.path, r); if (!r.deleted) load(r.path, r.text); }
   if (!okDb) toast('Questo browser non permette di salvare i dati: quello che scrivi andrà perso alla chiusura', true);
   else if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  // the copy on this device has vanished (browser data cleared): an empty app must not overwrite the backup
+  if (!files.size && cfg.mirror && !synced()) { stopMirror(true); toast('I dati di questo dispositivo non ci sono più: ho fermato la copia di sicurezza per non rovinarla. Per recuperarli collega quel servizio in Sincronizzazione.', true); }
   // a first calendar to start with; the same id everywhere, so two new devices do not make two of them
   if (!files.size) saveCal(newCal('Personale', '#3584e4', { id: 'personale', updated: 1 }));
   const q = new URLSearchParams(location.search);
-  if (q.has('code') || q.has('error')) { const p = LS.get('pkce', null); LS.del('pkce'); history.replaceState(null, '', location.pathname); if (q.get('code') && p && p.state === q.get('state')) finishDropbox(q.get('code'), p.verifier, location.origin + location.pathname); }
+  if (q.has('code') || q.has('error')) { const p = LS.get('pkce', null); LS.del('pkce'); history.replaceState(null, '', location.pathname); if (q.get('code') && p && p.state === q.get('state')) finishDropbox(q.get('code'), p.verifier, location.origin + location.pathname, p.purpose); }
   const h = history.state;
   if (h && h.view && h.view !== 'event') show(h);
   else try { if (!h && !wide()) { history.replaceState({ view: 'cals' }, ''); history.pushState({ view: 'month', up: true }, ''); } else history.replaceState({ view: 'month', up: !!(h && h.up) }, ''); show({ view: 'month' }); } catch { show({ view: 'month' }); }
   setTimeout(() => { motion = true; }, 300);
-  if (synced()) syncNow();
+  if (locked()) unlock(true);
+  if (synced()) syncNow(); else scheduleMirror(1500);
 }
 if ('serviceWorker' in navigator && !window.claude && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(r => { swReg = r; }).catch(() => {});

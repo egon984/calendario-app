@@ -9,4 +9,4 @@ I dati restano sul dispositivo (IndexedDB) e, se lo si collega, in un repository
 ## Sviluppo
 - Il codice si modifica in `sviluppo/src/`; `python3 sviluppo/build.py` ricrea `index.html`.
 - A ogni rilascio va aumentato il numero di `calendario-vN` in `sw.js`.
-- Prove: `TZ=Europe/Rome node sviluppo/test/engine.test.mjs` e `python3 sviluppo/test/ui.py` (dopo la prima).
+- Prove: `TZ=Europe/Rome node sviluppo/test/engine.test.mjs` e `ui.py`, `dropbox.py`, `copia_blocco.py` nella stessa cartella (`ui.py` dopo la prima).

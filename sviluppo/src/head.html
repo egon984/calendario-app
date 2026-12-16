@@ -251,6 +251,15 @@ details li { margin: 4px 0; }
 .scrim.closing > * { transform: scale(.97); transition: transform .13s ease-in; }
 @media (min-width: 860px) { .menu { min-width: 200px; padding: 5px; border-radius: 10px; } .menu button { font-size: 14px; padding: 7px 12px; border-radius: 6px; } }
 @media (max-width: 859px) { .menu { animation-duration: .24s; } .scrim { animation-duration: .27s; } .dialog { animation-duration: .32s; } .scrim.closing, .scrim.closing > * { transition-duration: .14s; } }
+#lockScreen { display: none; position: fixed; inset: 0; z-index: 95; background: var(--bg); align-items: center; justify-content: center; padding: 24px; }
+html.locked #lockScreen { display: flex; }
+html.locked body > *:not(#lockScreen):not(#toasts):not(.overlock) { visibility: hidden; }
+.overlock { z-index: 96; }
+.lock-box { display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; max-width: 320px; }
+.lock-box img { width: 76px; height: 76px; border-radius: 18px; }
+.lock-box h2 { margin: 6px 0 4px; font-size: 20px; }
+.lock-box .pill-btn { padding: 12px 26px; }
+.link-btn { border: 0; background: none; color: var(--dim); font-size: 14px; text-decoration: underline; padding: 10px; margin-top: 14px; }
 #toasts { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--safe-bottom) + 90px); z-index: 70; display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; width: calc(100% - 32px); }
 .toast { background: #303036; color: #fff; padding: 10px 16px; border-radius: 10px; box-shadow: var(--shadow); max-width: 480px; text-align: center; }
 .toast.err { background: #c01c28; }
@@ -261,6 +270,10 @@ details li { margin: 4px 0; }
 .banner b { display: block; overflow-wrap: anywhere; } .banner small { color: var(--dim); font-size: 14px; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style>
+<script>
+// the lock covers the page before anything else is drawn
+try { if (localStorage.getItem('cal.lock')) document.documentElement.classList.add('locked'); } catch {}
+</script>
 </head>
 <body data-view="month">
 <div id="app">
@@ -322,6 +335,15 @@ details li { margin: 4px 0; }
 </section>
 <div id="toasts" aria-live="polite"></div>
 <div id="banners" aria-live="assertive"></div>
+<div id="lockScreen">
+  <div class="lock-box">
+    <img src="icon-180.png" alt="">
+    <h2>Calendario bloccato</h2>
+    <button type="button" class="pill-btn" id="unlockBtn">Sblocca</button>
+    <p id="lockErr" class="hint" aria-live="polite"></p>
+    <button type="button" class="link-btn" id="lockReset">Non riesci a sbloccare?</button>
+  </div>
+</div>
 <input type="file" id="fileIn" multiple hidden>
 <script>
 'use strict';
