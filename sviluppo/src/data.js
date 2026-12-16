@@ -46,6 +46,7 @@ const COLORS = [['Azzurro', '#3584e4'], ['Verde', '#3a944a'], ['Arancione', '#ed
 /* =================== the data =================== */
 // one file per calendar (calendari/<id>.json) and one for the settings; two devices' changes are joined event by event
 const cals = new Map(); // id → { id, name, color, hidden, muted, order, updated, events: Map, gone: {id: time} }
+const devs = new Map(); // devices that receive notifications: id → { id, secret, endpoint, p256dh, auth, name }
 const files = new Map(); // path → { path, text, sha, dirty, deleted }
 const SETTINGS = 'impostazioni.json';
 const calPath = id => `calendari/${id}.json`;
@@ -103,16 +104,17 @@ function writeFile(path, text) {
 }
 function saveCal(c) { cals.set(c.id, c); writeFile(calPath(c.id), calText(c)); dataChanged(); }
 function saveMeta(c, change) { Object.assign(c, change, { updated: Date.now() }); saveCal(c); }
-function removeCal(c) {
-  cals.delete(c.id);
-  const r = files.get(calPath(c.id));
-  if (r && r.sha) { Object.assign(r, { deleted: true, dirty: true }); persist(r); scheduleSync(1500); } else dropFile(calPath(c.id));
-  dataChanged();
+function removeCal(c) { removeFile(calPath(c.id)); dataChanged(); }
+function removeFile(path) {
+  unload(path); const r = files.get(path); if (!r) return;
+  if (r.sha) { Object.assign(r, { deleted: true, dirty: true }); persist(r); scheduleSync(1500); } else dropFile(path);
 }
+function unload(path) { if (isCalFile(path)) cals.delete(path.slice(10, -5)); else if (DEV.test(path)) devs.delete(path.match(DEV)[1]); }
 function savePrefs(change) { Object.assign(prefs, change, { updated: Date.now() }); writeFile(SETTINGS, JSON.stringify(prefs, null, 1) + '\n'); applyAccent(); }
 function load(path, text) { // a file that arrived → what the app shows
   try {
     if (path === SETTINGS) { const d = JSON.parse(text); prefs.accent = isHex(d.accent) ? d.accent : null; prefs.colors = (Array.isArray(d.colors) ? d.colors : []).filter(isHex).slice(-20); prefs.updated = Number(d.updated) || 0; applyAccent(); }
+    else if (DEV.test(path)) { const d = JSON.parse(text); if (d.id === path.match(DEV)[1] && d.secret && d.endpoint && d.p256dh && d.auth) devs.set(d.id, { ...d, name: String(d.name || 'Dispositivo') }); }
     else cals.set(path.slice(10, -5), parseCal(text, path));
   } catch (e) { console.error(path, e); }
 }
@@ -215,7 +217,7 @@ async function syncNow() {
   net.running = true; showNet();
   try {
     let k = 0; do { net.again = false; await syncOnce(); } while (net.again && ++k < 4);
-    net.online = true; net.lastErr = null; net.loaded = true; scheduleMirror(800);
+    net.online = true; net.lastErr = null; if (!net.loaded) schedulePush(300); net.loaded = true; scheduleMirror(800);
   } catch (e) {
     net.online = !(e instanceof ApiError && e.status === 0);
     if (net.online) { const m = errText(e); if (m !== net.lastErr) { net.lastErr = m; console.error(e); toast(m, true); } }
@@ -225,14 +227,14 @@ async function syncNow() {
   }
 }
 async function syncOnce() {
-  const api = isDbx() ? dbx : gh, remote = new Map([...await api.list()].filter(([p]) => isCalFile(p) || p === SETTINGS));
+  const api = isDbx() ? dbx : gh, remote = new Map([...await api.list()].filter(([p]) => isCalFile(p) || p === SETTINGS || DEV.test(p)));
   let changed = false;
   for (const [path, sha] of remote) {
     if ((files.get(path) || {}).sha === sha) continue;
     const theirs = await api.read(path, sha), r = files.get(path); // read again: it may have changed while downloading
     if (!r || !r.dirty || r.deleted) { const n = { path, text: theirs, sha, dirty: false, deleted: false }; files.set(path, n); load(path, theirs); persist(n); changed = true; continue; }
     if (path === SETTINGS) { let o = {}; try { o = JSON.parse(theirs); } catch {} if ((o.updated || 0) > prefs.updated) { r.text = theirs; r.dirty = false; load(path, theirs); } }
-    else {
+    else if (isCalFile(path)) {
       let other = null; try { other = parseCal(theirs, path); } catch {}
       if (other) { const m = mergeCal(cals.get(path.slice(10, -5)), other); cals.set(m.id, m); r.text = calText(m); r.dirty = r.text !== theirs; }
     }
@@ -240,7 +242,7 @@ async function syncOnce() {
   }
   for (const r of [...files.values()]) {
     if (remote.has(r.path) || !r.sha) continue;
-    if (r.deleted || !r.dirty) { dropFile(r.path); if (isCalFile(r.path)) cals.delete(r.path.slice(10, -5)); changed = true; } // deleted on another device
+    if (r.deleted || !r.dirty) { dropFile(r.path); unload(r.path); changed = true; } // deleted on another device
     else r.sha = null; // deleted there but changed here: it goes back
   }
   if (changed) { dataChanged(); refresh(); }
@@ -295,7 +297,7 @@ async function mirrorNow() {
 }
 async function mirrorOnce(api, m, onDbx) {
   // only what the main service has already confirmed (or, without one, what is on this device): never changes on their way
-  const mine = [...files.values()].filter(r => !r.deleted && (!synced() || !r.dirty)).map(r => ({ path: r.path, text: r.text }));
+  const mine = [...files.values()].filter(r => !r.deleted && !DEV.test(r.path) && (!synced() || !r.dirty)).map(r => ({ path: r.path, text: r.text }));
   if (!mine.some(r => isCalFile(r.path))) return; // nothing here: never empty a copy
   const sig = mine.map(r => r.path + '\0' + r.text).sort().join('\x01');
   if (sig === mirror.sig && Date.now() - mirror.at < 300000) return;
@@ -326,6 +328,6 @@ function stopMirror(quiet = false) {
 }
 if (tabs) tabs.onmessage = async e => {
   const r = ((await store.all().catch(() => null)) || []).find(x => x.path === e.data);
-  if (r) { files.set(r.path, r); if (!r.deleted) load(r.path, r.text); else cals.delete(r.path.slice(10, -5)); } else { files.delete(e.data); if (isCalFile(e.data)) cals.delete(e.data.slice(10, -5)); }
+  if (r) { files.set(r.path, r); if (!r.deleted) load(r.path, r.text); else unload(r.path); } else { files.delete(e.data); unload(e.data); }
   dataChanged(); refresh();
 };

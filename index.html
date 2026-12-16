@@ -938,6 +938,7 @@ const COLORS = [['Azzurro', '#3584e4'], ['Verde', '#3a944a'], ['Arancione', '#ed
 /* =================== the data =================== */
 // one file per calendar (calendari/<id>.json) and one for the settings; two devices' changes are joined event by event
 const cals = new Map(); // id → { id, name, color, hidden, muted, order, updated, events: Map, gone: {id: time} }
+const devs = new Map(); // devices that receive notifications: id → { id, secret, endpoint, p256dh, auth, name }
 const files = new Map(); // path → { path, text, sha, dirty, deleted }
 const SETTINGS = 'impostazioni.json';
 const calPath = id => `calendari/${id}.json`;
@@ -995,16 +996,17 @@ function writeFile(path, text) {
 }
 function saveCal(c) { cals.set(c.id, c); writeFile(calPath(c.id), calText(c)); dataChanged(); }
 function saveMeta(c, change) { Object.assign(c, change, { updated: Date.now() }); saveCal(c); }
-function removeCal(c) {
-  cals.delete(c.id);
-  const r = files.get(calPath(c.id));
-  if (r && r.sha) { Object.assign(r, { deleted: true, dirty: true }); persist(r); scheduleSync(1500); } else dropFile(calPath(c.id));
-  dataChanged();
+function removeCal(c) { removeFile(calPath(c.id)); dataChanged(); }
+function removeFile(path) {
+  unload(path); const r = files.get(path); if (!r) return;
+  if (r.sha) { Object.assign(r, { deleted: true, dirty: true }); persist(r); scheduleSync(1500); } else dropFile(path);
 }
+function unload(path) { if (isCalFile(path)) cals.delete(path.slice(10, -5)); else if (DEV.test(path)) devs.delete(path.match(DEV)[1]); }
 function savePrefs(change) { Object.assign(prefs, change, { updated: Date.now() }); writeFile(SETTINGS, JSON.stringify(prefs, null, 1) + '\n'); applyAccent(); }
 function load(path, text) { // a file that arrived → what the app shows
   try {
     if (path === SETTINGS) { const d = JSON.parse(text); prefs.accent = isHex(d.accent) ? d.accent : null; prefs.colors = (Array.isArray(d.colors) ? d.colors : []).filter(isHex).slice(-20); prefs.updated = Number(d.updated) || 0; applyAccent(); }
+    else if (DEV.test(path)) { const d = JSON.parse(text); if (d.id === path.match(DEV)[1] && d.secret && d.endpoint && d.p256dh && d.auth) devs.set(d.id, { ...d, name: String(d.name || 'Dispositivo') }); }
     else cals.set(path.slice(10, -5), parseCal(text, path));
   } catch (e) { console.error(path, e); }
 }
@@ -1107,7 +1109,7 @@ async function syncNow() {
   net.running = true; showNet();
   try {
     let k = 0; do { net.again = false; await syncOnce(); } while (net.again && ++k < 4);
-    net.online = true; net.lastErr = null; net.loaded = true; scheduleMirror(800);
+    net.online = true; net.lastErr = null; if (!net.loaded) schedulePush(300); net.loaded = true; scheduleMirror(800);
   } catch (e) {
     net.online = !(e instanceof ApiError && e.status === 0);
     if (net.online) { const m = errText(e); if (m !== net.lastErr) { net.lastErr = m; console.error(e); toast(m, true); } }
@@ -1117,14 +1119,14 @@ async function syncNow() {
   }
 }
 async function syncOnce() {
-  const api = isDbx() ? dbx : gh, remote = new Map([...await api.list()].filter(([p]) => isCalFile(p) || p === SETTINGS));
+  const api = isDbx() ? dbx : gh, remote = new Map([...await api.list()].filter(([p]) => isCalFile(p) || p === SETTINGS || DEV.test(p)));
   let changed = false;
   for (const [path, sha] of remote) {
     if ((files.get(path) || {}).sha === sha) continue;
     const theirs = await api.read(path, sha), r = files.get(path); // read again: it may have changed while downloading
     if (!r || !r.dirty || r.deleted) { const n = { path, text: theirs, sha, dirty: false, deleted: false }; files.set(path, n); load(path, theirs); persist(n); changed = true; continue; }
     if (path === SETTINGS) { let o = {}; try { o = JSON.parse(theirs); } catch {} if ((o.updated || 0) > prefs.updated) { r.text = theirs; r.dirty = false; load(path, theirs); } }
-    else {
+    else if (isCalFile(path)) {
       let other = null; try { other = parseCal(theirs, path); } catch {}
       if (other) { const m = mergeCal(cals.get(path.slice(10, -5)), other); cals.set(m.id, m); r.text = calText(m); r.dirty = r.text !== theirs; }
     }
@@ -1132,7 +1134,7 @@ async function syncOnce() {
   }
   for (const r of [...files.values()]) {
     if (remote.has(r.path) || !r.sha) continue;
-    if (r.deleted || !r.dirty) { dropFile(r.path); if (isCalFile(r.path)) cals.delete(r.path.slice(10, -5)); changed = true; } // deleted on another device
+    if (r.deleted || !r.dirty) { dropFile(r.path); unload(r.path); changed = true; } // deleted on another device
     else r.sha = null; // deleted there but changed here: it goes back
   }
   if (changed) { dataChanged(); refresh(); }
@@ -1187,7 +1189,7 @@ async function mirrorNow() {
 }
 async function mirrorOnce(api, m, onDbx) {
   // only what the main service has already confirmed (or, without one, what is on this device): never changes on their way
-  const mine = [...files.values()].filter(r => !r.deleted && (!synced() || !r.dirty)).map(r => ({ path: r.path, text: r.text }));
+  const mine = [...files.values()].filter(r => !r.deleted && !DEV.test(r.path) && (!synced() || !r.dirty)).map(r => ({ path: r.path, text: r.text }));
   if (!mine.some(r => isCalFile(r.path))) return; // nothing here: never empty a copy
   const sig = mine.map(r => r.path + '\0' + r.text).sort().join('\x01');
   if (sig === mirror.sig && Date.now() - mirror.at < 300000) return;
@@ -1218,9 +1220,152 @@ function stopMirror(quiet = false) {
 }
 if (tabs) tabs.onmessage = async e => {
   const r = ((await store.all().catch(() => null)) || []).find(x => x.path === e.data);
-  if (r) { files.set(r.path, r); if (!r.deleted) load(r.path, r.text); else cals.delete(r.path.slice(10, -5)); } else { files.delete(e.data); if (isCalFile(e.data)) cals.delete(e.data.slice(10, -5)); }
+  if (r) { files.set(r.path, r); if (!r.deleted) load(r.path, r.text); else unload(r.path); } else { files.delete(e.data); unload(e.data); }
   dataChanged(); refresh();
 };
+
+/* =================== notifications with the app closed =================== */
+// Every device that wants them has a file in the synced data (its delivery address and keys), so whichever device
+// changes an event can prepare the messages for all of them: an event written on the computer reaches a closed phone.
+const PUSH_URL = ''; // the address of the service in servizio/ ; empty = only while the app is open
+const DEV = /^dispositivi\/([\w-]+)\.json$/, devPath = id => `dispositivi/${id}.json`;
+const HORIZON = 365, MAX_JOBS = 400;
+const own = () => LS.get('push', null); // this device: { id, secret }
+const canPush = () => !!(PUSH_URL && !trial() && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window);
+const push = { running: false, again: false, timer: null, err: null, sent: new Map() };
+const sha = async s => b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', typeof s === 'string' ? new TextEncoder().encode(s) : s)));
+async function svc(method, path, secret, body) {
+  let r; try { r = await fetch(PUSH_URL + path, { method, cache: 'no-store', headers: { ...(secret ? { Authorization: 'Bearer ' + secret } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined }); } catch { throw new ApiError(0, ''); }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new ApiError(r.status, d.error || String(r.status));
+  return d;
+}
+/* ---------- closing a message for one device (RFC 8291, aes128gcm) ---------- */
+const cat = (...a) => { const o = new Uint8Array(a.reduce((n, x) => n + x.length, 0)); let i = 0; for (const x of a) { o.set(x, i); i += x.length; } return o; };
+async function hkdf(salt, ikm, info, len) { const k = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']); return new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info }, k, len * 8)); }
+async function seal(dev, text) {
+  const enc = new TextEncoder(), there = fromB64url(dev.p256dh), ec = { name: 'ECDH', namedCurve: 'P-256' };
+  const pair = await crypto.subtle.generateKey(ec, true, ['deriveBits']), here = new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey));
+  const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: await crypto.subtle.importKey('raw', there, ec, false, []) }, pair.privateKey, 256));
+  const ikm = await hkdf(fromB64url(dev.auth), shared, cat(enc.encode('WebPush: info\0'), there, here), 32), salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey('raw', await hkdf(salt, ikm, enc.encode('Content-Encoding: aes128gcm\0'), 16), 'AES-GCM', false, ['encrypt']), nonce = await hkdf(salt, ikm, enc.encode('Content-Encoding: nonce\0'), 12);
+  const data = enc.encode(text), plain = new Uint8Array(Math.max(data.length + 1, 700)); plain.set(data); plain[data.length] = 2; // all the same length: not even that says anything
+  return cat(salt, new Uint8Array([0, 0, 16, 0, here.length]), here, new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, key, plain)));
+}
+/* ---------- what each device must receive ---------- */
+function upcoming() {
+  const now = Date.now(), end = at(today() + HORIZON, '00:00'), out = []; let more = false;
+  for (const c of calendars()) if (!c.muted) for (const e of c.events.values()) {
+    for (const f of firesBetween(e, now, end)) out.push({ ts: f.ts, t: titleOf(e).slice(0, 120), b: firedWords(f, e), g: `${e.id}-${f.ts}`.slice(-120), d: { view: 'event', cal: c.id, id: e.id, day: f.day, from: 'day' } });
+    if (e.rrule && !more && firesBetween(e, end, end + 370 * DAY).length) more = true;
+  }
+  out.sort((a, b) => a.ts - b.ts);
+  if (out.length > MAX_JOBS) { out.length = MAX_JOBS; more = true; }
+  // repetitions go on after the last message prepared: say so, rather than falling silent
+  if (more && out.length) out.push({ ts: out[out.length - 1].ts + 6e4, t: 'Apri il Calendario', b: 'Serve per continuare a ricevere le notifiche degli eventi che si ripetono.', g: 'rinnovo', d: { view: 'month' } });
+  return out;
+}
+async function feed(dev, list) {
+  const want = new Map();
+  for (const j of list) want.set((await sha(dev.secret + j.ts + j.t + '\0' + j.b + '\0' + JSON.stringify(j.d))).slice(0, 24), j);
+  const sig = [...want.keys()].join(), last = push.sent.get(dev.id);
+  if (last && last.sig === sig && Date.now() - last.at < 36e5) return;
+  const have = new Set((await svc('GET', '/d/' + dev.id, dev.secret)).keys), add = [...want].filter(([k]) => !have.has(k)), del = [...have].filter(k => !want.has(k) && !k.startsWith('prova-'));
+  for (let i = 0; i < add.length || (i === 0 && del.length); i += 50) {
+    const part = []; for (const [k, j] of add.slice(i, i + 50)) part.push([k, j.ts, b64url(await seal(dev, JSON.stringify({ t: j.t, b: j.b, g: j.g, d: j.d })))]);
+    await svc('POST', '/d/' + dev.id, dev.secret, { add: part, del: i === 0 ? del : [] });
+  }
+  push.sent.set(dev.id, { sig, at: Date.now() });
+}
+function schedulePush(ms = 1500) { if (!PUSH_URL || trial() || !devs.size) return; clearTimeout(push.timer); push.timer = setTimeout(feedAll, ms); }
+async function feedAll() {
+  clearTimeout(push.timer); push.timer = null;
+  if (!PUSH_URL || trial() || (synced() && !net.loaded)) return; // after a sync, so as not to send an old picture
+  if (push.running) { push.again = true; return; }
+  push.running = true;
+  try {
+    let k = 0; do {
+      push.again = false;
+      if (own()) await checkOwn();
+      const list = upcoming();
+      for (const dev of [...devs.values()]) {
+        try { await feed(dev, list); } catch (e) {
+          if (e.status !== 404 && e.status !== 403) throw e;
+          push.sent.delete(dev.id);
+          if (own() && own().id === dev.id) { await newIdentity(); push.again = true; } else removeFile(devPath(dev.id)); // that device no longer receives
+        }
+      }
+    } while (push.again && ++k < 3);
+    push.err = null;
+  } catch (e) { push.err = e instanceof ApiError ? (e.status === 0 ? 'Servizio notifiche non raggiungibile: riprovo tra poco.' : 'Servizio notifiche: errore ' + e.message) : String((e && e.message) || e); console.error('push', e); push.timer = setTimeout(feedAll, 60000); }
+  finally { push.running = false; showPush(); }
+}
+/* ---------- this device ---------- */
+const deviceName = () => { const u = navigator.userAgent; return /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) || (/Mac/.test(u) && navigator.maxTouchPoints > 1) ? 'iPad' : /Android/.test(u) ? 'Android' : /Mac/.test(u) ? 'Mac' : /Windows/.test(u) ? 'PC Windows' : /Linux/.test(u) ? 'PC Linux' : 'Dispositivo'; };
+async function subscription() {
+  const reg = await navigator.serviceWorker.ready, { key } = await svc('GET', '/key');
+  let s = await reg.pushManager.getSubscription();
+  const k = s && s.options && s.options.applicationServerKey;
+  if (s && k && b64url(new Uint8Array(k)) !== key) { await s.unsubscribe(); s = null; }
+  return s || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64url(key) });
+}
+async function enroll(me, s) {
+  const j = s.toJSON(), old = devs.get(me.id);
+  if (old && old.endpoint === j.endpoint && old.auth === j.keys.auth) return;
+  await svc('PUT', '/d/' + me.id, me.secret, { endpoint: j.endpoint });
+  const d = { id: me.id, secret: me.secret, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, name: (old && old.name) || deviceName(), updated: Date.now() };
+  // new keys: the messages closed with the old ones can no longer be read
+  if (old) { const have = (await svc('GET', '/d/' + me.id, me.secret)).keys; if (have.length) await svc('POST', '/d/' + me.id, me.secret, { del: have }); push.sent.delete(me.id); }
+  devs.set(d.id, d); writeFile(devPath(d.id), JSON.stringify(d, null, 1) + '\n');
+}
+async function checkOwn() { if (Notification.permission !== 'granted') return pushOff(); await enroll(own(), await subscription()); }
+const token = n => b64url(crypto.getRandomValues(new Uint8Array(n)));
+async function newIdentity() { // a fresh name for this device; the old one, if any, stops receiving
+  const old = own(); if (old) { svc('DELETE', '/d/' + old.id, old.secret).catch(() => {}); if (devs.has(old.id)) removeFile(devPath(old.id)); push.sent.delete(old.id); }
+  const me = { id: token(16), secret: token(32) }; LS.set('push', me);
+  await enroll(me, await subscription());
+}
+async function pushOn() {
+  let p = 'denied'; try { p = await Notification.requestPermission(); } catch {}
+  if (p !== 'granted') { toast('Il permesso per le notifiche è stato negato: puoi cambiarlo nelle impostazioni del telefono o del browser', true); return; }
+  try { await newIdentity(); toast('Notifiche attive su questo dispositivo'); feedAll(); }
+  catch (e) { LS.del('push'); console.error(e); toast('Non riesco ad attivare le notifiche: ' + (e instanceof ApiError ? (e.status ? 'errore del servizio (' + e.message + ')' : 'servizio non raggiungibile') : (e && e.message) || e), true); }
+}
+async function pushOff() {
+  const me = own(); LS.del('push'); if (!me) return;
+  if (devs.has(me.id)) removeFile(devPath(me.id));
+  await svc('DELETE', '/d/' + me.id, me.secret).catch(() => {});
+  try { const s = await (await navigator.serviceWorker.ready).pushManager.getSubscription(); if (s) await s.unsubscribe(); } catch {}
+}
+async function forgetDevice(d) {
+  if (!await ask({ title: `Togliere “${d.name}”?`, text: 'Non riceverà più le notifiche, finché non le riattivi da quel dispositivo.', buttons: [CANCEL, { label: 'Togli', value: 'ok', danger: true }] })) return;
+  svc('DELETE', '/d/' + d.id, d.secret).catch(() => {}); removeFile(devPath(d.id)); showPush();
+}
+async function pushTest() {
+  const me = own(), d = me && devs.get(me.id), n = new Date(), body = `Inviata alle ${p2(n.getHours())}:${p2(n.getMinutes())}`;
+  if (!d) return notify({ ts: Date.now(), day: today(), c: '', e: { id: 'prova', title: 'Prova di notifica', time: p2(n.getHours()) + ':' + p2(n.getMinutes()) } });
+  try { await svc('POST', '/d/' + d.id, d.secret, { add: [['prova-' + token(9), Date.now() + 10000, b64url(await seal(d, JSON.stringify({ t: 'Prova di notifica', b: body, g: 'prova', d: { view: 'month' } })))]] }); toast('Arriva tra 10 secondi: puoi chiudere l’app'); }
+  catch (e) { toast('La prova non è partita: ' + (e.status ? e.message : 'servizio non raggiungibile'), true); }
+}
+// changing or leaving the service that syncs: the other devices are not of this group any more
+async function leaveGroup() {
+  for (const d of [...devs.values()]) if (!own() || d.id !== own().id) { devs.delete(d.id); dropFile(devPath(d.id)); }
+  if (own() && PUSH_URL) { const o = own(); devs.delete(o.id); dropFile(devPath(o.id)); await newIdentity().catch(e => { console.error(e); }); schedulePush(300); }
+}
+function pushGroup() {
+  const g = el('div', { class: 'group', id: 'pushGroup' }, el('h3', {}, 'Notifiche')), hint = t => g.append(el('p', { class: 'hint' }, t)), on = !!own();
+  if (!PUSH_URL || trial()) g.append(el('div', { class: 'warn' }, 'Versione di prova: le notifiche arrivano solo mentre l’app è aperta. Per riceverle anche con l’app chiusa manca ancora il collegamento a Cloudflare.'));
+  else if (!canPush()) hint(apple && !homeApp() ? 'Su iPhone e iPad le notifiche funzionano solo dall’app aggiunta alla schermata Home: tocca Condividi, poi «Aggiungi alla schermata Home», e attivale da lì.' : 'Questo browser non può ricevere notifiche con l’app chiusa.');
+  else {
+    const sw = el('button', { type: 'button', class: 'switch', id: 'pushSw', role: 'checkbox', 'aria-checked': String(on), onclick: async () => { sw.disabled = true; if (own()) { await pushOff(); toast('Notifiche disattivate su questo dispositivo'); } else await pushOn(); showPush(); } }, el('span', {}, 'Ricevi le notifiche su questo dispositivo'), el('i'));
+    g.append(sw); hint('Arrivano anche con l’app chiusa. Il contenuto è cifrato: il servizio che le invia vede solo l’orario.');
+    if (push.err) g.append(el('div', { class: 'warn' }, push.err));
+  }
+  if (PUSH_URL && !trial() && devs.size) g.append(el('span', { class: 'lb' }, 'Dispositivi che le ricevono'), ...[...devs.values()].map(d => el('div', { class: 'cols' }, el('span', {}, d.name + (on && d.id === own().id ? ' (questo)' : '')), on && d.id === own().id ? null : el('button', { class: 'icon-btn fix', 'aria-label': 'Togli ' + d.name, title: 'Togli', onclick: () => forgetDevice(d) }, icon('x')))));
+  if (on || !PUSH_URL || trial()) g.append(el('div', { class: 'row-btns' }, el('button', { id: 'testBell', onclick: pushTest }, 'Invia una prova')));
+  return g;
+}
+function showPush() { const g = $('#pushGroup'); if (g) g.replaceWith(pushGroup()); }
 
 /* =================== accent colour =================== */
 function applyAccent() {
@@ -1352,7 +1497,7 @@ $('#toCals').addEventListener('click', back);
 /* =================== what each day holds =================== */
 const occCache = new Map(); // "from-to" → Map(day → [{ c, e, day }])
 let rev = 0;
-function dataChanged() { occCache.clear(); rev++; fireCache = null; }
+function dataChanged() { occCache.clear(); rev++; fireCache = null; schedulePush(); }
 function eventsBetween(a, b) {
   const key = a + '-' + b;
   if (occCache.has(key)) return occCache.get(key);
@@ -1740,10 +1885,10 @@ async function deleteEvent() {
 }
 
 /* =================== notifications =================== */
-// until the server part exists, they go off only while the app is open
+// while the app is open they appear inside it; with the app closed the service sends them (push.js)
 let fireCache = null, lastTick = Date.now(), swReg = null;
 const firedWords = (f, e) => {
-  const when = e.time ? `${longDate(f.day, false)}, ${e.time}` : longDate(f.day, false), d = f.day - today();
+  const when = e.time ? `${longDate(f.day, false)}, ${e.time}` : longDate(f.day, false), fd = new Date(f.ts), d = f.day - ymd(fd.getFullYear(), fd.getMonth() + 1, fd.getDate());
   return cap((d === 0 ? 'oggi' + (e.time ? ', ' + e.time : '') : d === 1 ? 'domani' + (e.time ? ', ' + e.time : '') : when)) + (e.time ? '' : ' · tutto il giorno');
 };
 function tick() {
@@ -1764,12 +1909,12 @@ function notify(f) {
   system(title, { body, tag: `${f.e.id}-${f.ts}`, data: at });
 }
 function system(title, o) {
-  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  if (!('Notification' in window) || Notification.permission !== 'granted' || (own() && PUSH_URL)) return; // with push the service sends it
   o = { icon: 'icon-192.png', ...o };
   if (swReg) swReg.showNotification(title, o).catch(() => {}); else try { new Notification(title, o); } catch {}
 }
 setInterval(tick, 5000);
-document.addEventListener('visibilitychange', () => { if (document.hidden) { lockNow(); if (synced() && pending()) syncNow(); return; } if (locked()) unlock(true); tick(); if (synced()) syncNow(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { lockNow(); if (push.timer) feedAll(); if (synced() && pending()) syncNow(); return; } if (locked()) unlock(true); tick(); if (synced()) syncNow(); });
 addEventListener('online', () => syncNow());
 function syncHint() { if (synced()) scheduleSync(800); }
 
@@ -1883,12 +2028,9 @@ function renderSettings() {
   const repo = el('input', { type: 'text', id: 'repoIn', value: cfg.repo, placeholder: 'utente/calendario', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', autocomplete: 'off' });
   const tok = el('input', { type: 'password', id: 'tokIn', value: cfg.token, placeholder: 'github_pat_…', autocomplete: 'off' });
   const showB = el('button', { type: 'button', class: 'pill-btn flat fix', onclick: () => { const s = tok.type === 'password'; tok.type = s ? 'text' : 'password'; showB.textContent = s ? 'Nascondi' : 'Mostra'; } }, 'Mostra');
-  const perm = !('Notification' in window) ? 'none' : Notification.permission;
   $('#setBody').replaceChildren(
     group("Colore d'accento", colorPicker(prefs.accent, h => savePrefs({ accent: h }), true)),
-    group('Notifiche', el('div', { class: 'warn' }, 'Versione di prova: le notifiche arrivano solo mentre l’app è aperta. Per riceverle anche con l’app chiusa manca ancora il collegamento a Cloudflare.'),
-      perm === 'default' ? el('div', { class: 'row-btns' }, el('button', { class: 'primary', onclick: async () => { try { await Notification.requestPermission(); } catch {} renderSettings(); if (Notification.permission !== 'granted') toast('Qui le notifiche di sistema non sono disponibili: vedrai gli avvisi dentro l’app', true); } }, 'Autorizza le notifiche')) : hint(perm === 'granted' ? 'Notifiche di sistema autorizzate su questo dispositivo.' : 'Le notifiche di sistema qui non sono disponibili o sono bloccate: gli avvisi compaiono dentro l’app.'),
-      el('div', { class: 'row-btns' }, el('button', { id: 'testBell', onclick: () => { const t = new Date(); notify({ ts: Date.now(), day: today(), c: '', e: { id: 'prova', title: 'Prova di notifica', time: p2(t.getHours()) + ':' + p2(t.getMinutes()) } }); } }, 'Invia una prova'))),
+    pushGroup(),
     group('Archivio completo', hint('Tutti i calendari e le impostazioni dell’app in un solo file .zip. Le credenziali non vengono mai incluse.'),
       el('div', { class: 'row-btns' }, el('button', { class: 'primary', id: 'expAll', onclick: exportArchive }, 'Esporta tutto'), el('button', { onclick: () => pickFiles() }, 'Importa archivio…'))),
     group('Sincronizzazione', el('div', { class: 'state' + (synced() ? '' : ' local') }, isDbx() ? `Collegato a Dropbox${cfg.dbx.email ? ` (${cfg.dbx.email})` : ''}` : isGH() ? `Collegato a GitHub (${cfg.repo})` : 'Solo su questo dispositivo'),
@@ -1973,7 +2115,7 @@ $('#unlockBtn').addEventListener('click', () => unlock(false));
 $('#lockReset').addEventListener('click', async () => {
   const ok = await ask({ overlock: true, title: 'Azzerare l’app su questo dispositivo?', text: 'Per togliere il blocco senza sbloccare, l’app cancella tutto quello che conserva qui: i calendari, l’accesso a GitHub o Dropbox e le impostazioni. I calendari su GitHub o Dropbox non vengono toccati; quelli salvati solo su questo dispositivo andrebbero persi.', buttons: [CANCEL, { label: 'Cancella e azzera', value: 'ok', danger: true }] });
   if (!ok) return;
-  clearTimeout(syncTimer); await store.run('readwrite', x => x.clear()).catch(() => {});
+  await pushOff(); clearTimeout(syncTimer); await store.run('readwrite', x => x.clear()).catch(() => {});
   try { Object.keys(localStorage).filter(k => k.startsWith('cal.')).forEach(k => localStorage.removeItem(k)); } catch {}
   draft = null; location.reload();
 });
@@ -1986,7 +2128,7 @@ async function connectGH(repo, token, btn) {
   if (cfg.mirror && cfg.mirror.kind === 'github') stopMirror(true);
   if (old.dbx) { revoke(dbx); dbx.access = null; }
   LS.set('repo', repo); LS.set('token', token); LS.del('dbx');
-  if (old.repo !== repo || !old.token || old.dbx) detachFiles();
+  if (old.repo !== repo || !old.token || old.dbx) { if (old.token || old.dbx) await leaveGroup(); detachFiles(); }
   toast(`Collegato a ${repo}`); renderSettings(); syncNow();
 }
 async function disconnect() {
@@ -1994,7 +2136,7 @@ async function disconnect() {
   clearTimeout(syncTimer);
   if (isDbx()) revoke(dbx);
   Object.assign(cfg, { token: '', dbx: null }); LS.del('token'); LS.del('dbx'); dbx.access = null;
-  detachFiles(); renderSettings(); showNet();
+  await leaveGroup(); detachFiles(); renderSettings(); showNet();
 }
 /* ---------- Dropbox sign-in (PKCE); from the Home screen icon the code is pasted by hand ---------- */
 let pkce = null;
@@ -2025,9 +2167,10 @@ async function finishDropbox(code, verifier, redirect, purpose = 'main') {
     startMirror(m); openSettings(); return;
   }
   if (cfg.mirror && cfg.mirror.kind === 'dropbox') stopMirror(true);
+  const had = synced();
   Object.assign(cfg, { token: '', dbx: { refresh: d.refresh_token, email: '' } }); LS.del('token'); dbx.access = d.access_token; dbx.exp = Date.now() + (d.expires_in || 14400) * 1000;
   try { cfg.dbx.email = (await dbx.call('rpc', 'users/get_current_account')).email || ''; } catch {}
-  LS.set('dbx', cfg.dbx); detachFiles(); toast('Collegato a Dropbox'); openSettings(); syncNow();
+  LS.set('dbx', cfg.dbx); if (had) await leaveGroup(); detachFiles(); toast('Collegato a Dropbox'); openSettings(); syncNow();
 }
 
 /* =================== start =================== */
@@ -2052,12 +2195,17 @@ async function start() {
   if (!files.size) saveCal(newCal('Personale', '#3584e4', { id: 'personale', updated: 1 }));
   const q = new URLSearchParams(location.search);
   if (q.has('code') || q.has('error')) { const p = LS.get('pkce', null); LS.del('pkce'); history.replaceState(null, '', location.pathname); if (q.get('code') && p && p.state === q.get('state')) finishDropbox(q.get('code'), p.verifier, location.origin + location.pathname, p.purpose); }
+  const m = location.hash.match(/^#apri=(.+)$/); let open = null;
+  if (m) { try { open = JSON.parse(decodeURIComponent(m[1])); } catch {} history.replaceState(history.state, '', location.pathname); }
   const h = history.state;
   if (h && h.view && h.view !== 'event') show(h);
   else try { if (!h && !wide()) { history.replaceState({ view: 'cals' }, ''); history.pushState({ view: 'month', up: true }, ''); } else history.replaceState({ view: 'month', up: !!(h && h.up) }, ''); show({ view: 'month' }); } catch { show({ view: 'month' }); }
   setTimeout(() => { motion = true; }, 300);
+  const find = () => { if (open && cals.has(open.cal) && cals.get(open.cal).events.has(open.id)) { go(open); open = null; } };
+  find();
   if (locked()) unlock(true);
-  if (synced()) syncNow(); else scheduleMirror(1500);
+  if (synced()) syncNow().then(find); else { scheduleMirror(1500); schedulePush(1000); }
+  setInterval(() => schedulePush(0), 6 * 36e5);
 }
 if ('serviceWorker' in navigator && !window.claude && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(r => { swReg = r; }).catch(() => {});

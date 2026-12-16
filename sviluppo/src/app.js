@@ -128,7 +128,7 @@ $('#toCals').addEventListener('click', back);
 /* =================== what each day holds =================== */
 const occCache = new Map(); // "from-to" → Map(day → [{ c, e, day }])
 let rev = 0;
-function dataChanged() { occCache.clear(); rev++; fireCache = null; }
+function dataChanged() { occCache.clear(); rev++; fireCache = null; schedulePush(); }
 function eventsBetween(a, b) {
   const key = a + '-' + b;
   if (occCache.has(key)) return occCache.get(key);
@@ -516,10 +516,10 @@ async function deleteEvent() {
 }
 
 /* =================== notifications =================== */
-// until the server part exists, they go off only while the app is open
+// while the app is open they appear inside it; with the app closed the service sends them (push.js)
 let fireCache = null, lastTick = Date.now(), swReg = null;
 const firedWords = (f, e) => {
-  const when = e.time ? `${longDate(f.day, false)}, ${e.time}` : longDate(f.day, false), d = f.day - today();
+  const when = e.time ? `${longDate(f.day, false)}, ${e.time}` : longDate(f.day, false), fd = new Date(f.ts), d = f.day - ymd(fd.getFullYear(), fd.getMonth() + 1, fd.getDate());
   return cap((d === 0 ? 'oggi' + (e.time ? ', ' + e.time : '') : d === 1 ? 'domani' + (e.time ? ', ' + e.time : '') : when)) + (e.time ? '' : ' · tutto il giorno');
 };
 function tick() {
@@ -540,12 +540,12 @@ function notify(f) {
   system(title, { body, tag: `${f.e.id}-${f.ts}`, data: at });
 }
 function system(title, o) {
-  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  if (!('Notification' in window) || Notification.permission !== 'granted' || (own() && PUSH_URL)) return; // with push the service sends it
   o = { icon: 'icon-192.png', ...o };
   if (swReg) swReg.showNotification(title, o).catch(() => {}); else try { new Notification(title, o); } catch {}
 }
 setInterval(tick, 5000);
-document.addEventListener('visibilitychange', () => { if (document.hidden) { lockNow(); if (synced() && pending()) syncNow(); return; } if (locked()) unlock(true); tick(); if (synced()) syncNow(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { lockNow(); if (push.timer) feedAll(); if (synced() && pending()) syncNow(); return; } if (locked()) unlock(true); tick(); if (synced()) syncNow(); });
 addEventListener('online', () => syncNow());
 function syncHint() { if (synced()) scheduleSync(800); }
 
@@ -659,12 +659,9 @@ function renderSettings() {
   const repo = el('input', { type: 'text', id: 'repoIn', value: cfg.repo, placeholder: 'utente/calendario', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', autocomplete: 'off' });
   const tok = el('input', { type: 'password', id: 'tokIn', value: cfg.token, placeholder: 'github_pat_…', autocomplete: 'off' });
   const showB = el('button', { type: 'button', class: 'pill-btn flat fix', onclick: () => { const s = tok.type === 'password'; tok.type = s ? 'text' : 'password'; showB.textContent = s ? 'Nascondi' : 'Mostra'; } }, 'Mostra');
-  const perm = !('Notification' in window) ? 'none' : Notification.permission;
   $('#setBody').replaceChildren(
     group("Colore d'accento", colorPicker(prefs.accent, h => savePrefs({ accent: h }), true)),
-    group('Notifiche', el('div', { class: 'warn' }, 'Versione di prova: le notifiche arrivano solo mentre l’app è aperta. Per riceverle anche con l’app chiusa manca ancora il collegamento a Cloudflare.'),
-      perm === 'default' ? el('div', { class: 'row-btns' }, el('button', { class: 'primary', onclick: async () => { try { await Notification.requestPermission(); } catch {} renderSettings(); if (Notification.permission !== 'granted') toast('Qui le notifiche di sistema non sono disponibili: vedrai gli avvisi dentro l’app', true); } }, 'Autorizza le notifiche')) : hint(perm === 'granted' ? 'Notifiche di sistema autorizzate su questo dispositivo.' : 'Le notifiche di sistema qui non sono disponibili o sono bloccate: gli avvisi compaiono dentro l’app.'),
-      el('div', { class: 'row-btns' }, el('button', { id: 'testBell', onclick: () => { const t = new Date(); notify({ ts: Date.now(), day: today(), c: '', e: { id: 'prova', title: 'Prova di notifica', time: p2(t.getHours()) + ':' + p2(t.getMinutes()) } }); } }, 'Invia una prova'))),
+    pushGroup(),
     group('Archivio completo', hint('Tutti i calendari e le impostazioni dell’app in un solo file .zip. Le credenziali non vengono mai incluse.'),
       el('div', { class: 'row-btns' }, el('button', { class: 'primary', id: 'expAll', onclick: exportArchive }, 'Esporta tutto'), el('button', { onclick: () => pickFiles() }, 'Importa archivio…'))),
     group('Sincronizzazione', el('div', { class: 'state' + (synced() ? '' : ' local') }, isDbx() ? `Collegato a Dropbox${cfg.dbx.email ? ` (${cfg.dbx.email})` : ''}` : isGH() ? `Collegato a GitHub (${cfg.repo})` : 'Solo su questo dispositivo'),
@@ -749,7 +746,7 @@ $('#unlockBtn').addEventListener('click', () => unlock(false));
 $('#lockReset').addEventListener('click', async () => {
   const ok = await ask({ overlock: true, title: 'Azzerare l’app su questo dispositivo?', text: 'Per togliere il blocco senza sbloccare, l’app cancella tutto quello che conserva qui: i calendari, l’accesso a GitHub o Dropbox e le impostazioni. I calendari su GitHub o Dropbox non vengono toccati; quelli salvati solo su questo dispositivo andrebbero persi.', buttons: [CANCEL, { label: 'Cancella e azzera', value: 'ok', danger: true }] });
   if (!ok) return;
-  clearTimeout(syncTimer); await store.run('readwrite', x => x.clear()).catch(() => {});
+  await pushOff(); clearTimeout(syncTimer); await store.run('readwrite', x => x.clear()).catch(() => {});
   try { Object.keys(localStorage).filter(k => k.startsWith('cal.')).forEach(k => localStorage.removeItem(k)); } catch {}
   draft = null; location.reload();
 });
@@ -762,7 +759,7 @@ async function connectGH(repo, token, btn) {
   if (cfg.mirror && cfg.mirror.kind === 'github') stopMirror(true);
   if (old.dbx) { revoke(dbx); dbx.access = null; }
   LS.set('repo', repo); LS.set('token', token); LS.del('dbx');
-  if (old.repo !== repo || !old.token || old.dbx) detachFiles();
+  if (old.repo !== repo || !old.token || old.dbx) { if (old.token || old.dbx) await leaveGroup(); detachFiles(); }
   toast(`Collegato a ${repo}`); renderSettings(); syncNow();
 }
 async function disconnect() {
@@ -770,7 +767,7 @@ async function disconnect() {
   clearTimeout(syncTimer);
   if (isDbx()) revoke(dbx);
   Object.assign(cfg, { token: '', dbx: null }); LS.del('token'); LS.del('dbx'); dbx.access = null;
-  detachFiles(); renderSettings(); showNet();
+  await leaveGroup(); detachFiles(); renderSettings(); showNet();
 }
 /* ---------- Dropbox sign-in (PKCE); from the Home screen icon the code is pasted by hand ---------- */
 let pkce = null;
@@ -801,9 +798,10 @@ async function finishDropbox(code, verifier, redirect, purpose = 'main') {
     startMirror(m); openSettings(); return;
   }
   if (cfg.mirror && cfg.mirror.kind === 'dropbox') stopMirror(true);
+  const had = synced();
   Object.assign(cfg, { token: '', dbx: { refresh: d.refresh_token, email: '' } }); LS.del('token'); dbx.access = d.access_token; dbx.exp = Date.now() + (d.expires_in || 14400) * 1000;
   try { cfg.dbx.email = (await dbx.call('rpc', 'users/get_current_account')).email || ''; } catch {}
-  LS.set('dbx', cfg.dbx); detachFiles(); toast('Collegato a Dropbox'); openSettings(); syncNow();
+  LS.set('dbx', cfg.dbx); if (had) await leaveGroup(); detachFiles(); toast('Collegato a Dropbox'); openSettings(); syncNow();
 }
 
 /* =================== start =================== */
@@ -828,12 +826,17 @@ async function start() {
   if (!files.size) saveCal(newCal('Personale', '#3584e4', { id: 'personale', updated: 1 }));
   const q = new URLSearchParams(location.search);
   if (q.has('code') || q.has('error')) { const p = LS.get('pkce', null); LS.del('pkce'); history.replaceState(null, '', location.pathname); if (q.get('code') && p && p.state === q.get('state')) finishDropbox(q.get('code'), p.verifier, location.origin + location.pathname, p.purpose); }
+  const m = location.hash.match(/^#apri=(.+)$/); let open = null;
+  if (m) { try { open = JSON.parse(decodeURIComponent(m[1])); } catch {} history.replaceState(history.state, '', location.pathname); }
   const h = history.state;
   if (h && h.view && h.view !== 'event') show(h);
   else try { if (!h && !wide()) { history.replaceState({ view: 'cals' }, ''); history.pushState({ view: 'month', up: true }, ''); } else history.replaceState({ view: 'month', up: !!(h && h.up) }, ''); show({ view: 'month' }); } catch { show({ view: 'month' }); }
   setTimeout(() => { motion = true; }, 300);
+  const find = () => { if (open && cals.has(open.cal) && cals.get(open.cal).events.has(open.id)) { go(open); open = null; } };
+  find();
   if (locked()) unlock(true);
-  if (synced()) syncNow(); else scheduleMirror(1500);
+  if (synced()) syncNow().then(find); else { scheduleMirror(1500); schedulePush(1000); }
+  setInterval(() => schedulePush(0), 6 * 36e5);
 }
 if ('serviceWorker' in navigator && !window.claude && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(r => { swReg = r; }).catch(() => {});

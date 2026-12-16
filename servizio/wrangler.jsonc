@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "calendario-notifiche",
+  "main": "src/index.js",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": {
+    "ORIGINS": "https://egon984.github.io",
+    "SUBJECT": "https://egon984.github.io/calendario-app/",
+    "MAX_DEVICES": "100"
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "DEVICE", "class_name": "Device" },
+      { "name": "KEEPER", "class_name": "Keeper" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Device", "Keeper"] }]
+}

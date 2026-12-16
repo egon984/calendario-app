@@ -1,6 +1,6 @@
 // Keeps the page itself on the device so it opens without a connection.
 // The calendars live in IndexedDB; GitHub API calls are never cached here.
-const CACHE = 'calendario-v3';
+const CACHE = 'calendario-v4';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -34,12 +34,19 @@ self.addEventListener('fetch', e => {
   })());
 });
 
+// a message from the service: only this device can read it, and the browser has already opened it here
+self.addEventListener('push', e => {
+  let d = {}; try { d = e.data.json(); } catch {}
+  e.waitUntil(self.registration.showNotification(d.t || 'Calendario', { body: d.b || 'Hai un evento in calendario', tag: d.g, data: d.d, icon: 'icon-192.png', lang: 'it' }));
+});
 // a tap on a notification opens its event
 self.addEventListener('notificationclick', e => {
   e.notification.close();
-  e.waitUntil(self.clients.matchAll({ type: 'window' }).then(list => {
-    if (!list.length) return self.clients.openWindow('./');
-    list[0].postMessage({ open: e.notification.data });
-    return list[0].focus();
+  const d = e.notification.data;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    const win = list.find(c => c.url.startsWith(self.registration.scope));
+    if (!win) return self.clients.openWindow(d && d.id ? './#apri=' + encodeURIComponent(JSON.stringify(d)) : './');
+    win.postMessage({ open: d });
+    return win.focus();
   }));
 });
