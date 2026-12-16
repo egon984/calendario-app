@@ -144,12 +144,13 @@ header.bar h1 { font-size: 18px; font-weight: 700; margin: 0 8px; flex: 1; min-w
 /* ---------- lists of events ---------- */
 .evs { flex: 1; overflow-y: auto; padding: 10px 12px calc(var(--safe-bottom) + 96px); position: relative; }
 .evs > * { max-width: 760px; margin-left: auto; margin-right: auto; }
-.ev { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; background: transparent; text-align: left; border-radius: 10px; padding: 9px 10px; min-height: 56px; }
-.ev::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--c); flex: none; }
+.ev { display: flex; align-items: flex-start; gap: 12px; width: 100%; border: 0; background: transparent; text-align: left; border-radius: 10px; padding: 9px 10px; min-height: 56px; }
+.ev .lead { flex: none; width: 16px; display: flex; flex-direction: column; align-items: center; } /* the dot beside the name, the bell below it */
+.ev .lead i { width: 12px; height: 12px; border-radius: 50%; background: var(--c); margin: 6px 0; }
 .ev .tx { flex: 1; min-width: 0; }
 .ev .tt { font-weight: 600; overflow-wrap: anywhere; }
 .ev .sb { color: var(--dim); font-size: 13.5px; overflow-wrap: anywhere; }
-.ev .nb { display: inline-block; vertical-align: -2px; margin-left: 7px; color: var(--dim); opacity: .7; }
+.ev .nb { height: 20px; display: flex; align-items: center; color: var(--dim); opacity: .7; }
 .ev .nb.on { color: var(--accent); opacity: 1; }
 .ev .nb svg { width: 16px; height: 16px; }
 .ev.past { opacity: .6; }
