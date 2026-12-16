@@ -173,7 +173,7 @@ function formToRule(f, date) {
   let s = 'FREQ=' + { d: 'DAILY', w: 'WEEKLY', m: 'MONTHLY', y: 'YEARLY' }[f.freq];
   if (f.n > 1) s += ';INTERVAL=' + f.n;
   if (f.freq === 'w') s += ';BYDAY=' + (f.days.length ? f.days : [wdOf(dn(date))]).map(d => WD[d]).join(',');
-  if (f.freq === 'y') s += ';BYMONTH=' + D.m;
+  if (f.freq === 'y') s += ';BYMONTH=' + (f.mon || D.m); // a floating date chooses its own month
   if (f.freq === 'm' || f.freq === 'y') {
     if (f.mode === 'day') s += ';BYMONTHDAY=' + D.d;
     else if (f.mode === 'last') s += ';BYMONTHDAY=-1';

@@ -351,6 +351,11 @@ $('#listAdd').addEventListener('click', () => newEvent(today(), cals.get(state.c
 /* =================== event =================== */
 // draft: { orig, cal (where it is), day (the occurrence opened), v: values in the form, start: their first state }
 let draft = null;
+// a floating date ("the second Sunday of May"): the event keeps the rule, and v.date is only the day it gives this time
+const floats = f => !!f && (f.freq === 'm' || f.freq === 'y') && f.mode !== 'day';
+const floatDay = (f, from) => nextOcc({ date: iso(from), rrule: formToRule({ ...f, n: 1, until: null }, iso(from)) }, from);
+const periodOf = (f, day) => { const P = parts(day); return f.freq === 'y' ? ymd(P.y, 1, 1) : ymd(P.y, P.m, 1); };
+const floatAgain = (f, day) => iso(floatDay(f, periodOf(f, day))); // the same year's (or month's) day under another rule
 function openEvent(s) {
   const c = cals.get(s.cal), e = s.id ? c && c.events.get(s.id) : null;
   if (!c || (s.id && !e) || s.day == null) return false;
@@ -358,6 +363,7 @@ function openEvent(s) {
   const v = e ? { title: e.title, cal: c.id, notes: e.notes, date, allday: !e.time, time: e.time || time, on: !!e.notify, notify: e.notify || e.time || '09:00', alerts: e.alerts.map(a => ({ ...a })), base: e.base }
     : { title: '', cal: c.id, notes: '', date, allday: false, time, on: true, notify: time, alerts: [], base: 'event' };
   v.rep = e && e.rrule ? ruleToForm(e.rrule, date) || { freq: 'x', rule: withUntil(e.rrule, null), until: parseRule(e.rrule).until != null ? iso(parseRule(e.rrule).until) : null } : null;
+  if (floats(v.rep)) { v.dyn = true; v.rep.mon = parts(s.day).m; }
   draft = { orig: e, cal: c.id, day: s.day, from: s.from, at: { ...s }, v, start: '' };
   draft.start = JSON.stringify(v);
   renderEvent();
@@ -390,26 +396,54 @@ function renderEvent() {
   let stale = false;
   const settle = () => { stale = true; check(); setTimeout(freshen, 250); };
   const busy = () => { const a = document.activeElement; return !!a && body.contains(a) && a.matches('input, select'); };
-  const freshen = () => { if (!stale || !draft || draft.v !== v || !body.contains(rep) || busy()) return; stale = false; drawRep(); drawBell(); check(); };
+  const freshen = () => { if (!stale || !draft || draft.v !== v || !body.contains(rep) || busy()) return; stale = false; if (v.dyn) drawWhen(); drawRep(); drawBell(); check(); };
   for (const part of [when, rep, bell]) part.addEventListener('focusout', () => setTimeout(freshen, 250));
-  const drawWhen = () => when.replaceChildren(
-    seg([['t', "Orario dell'evento"], ['a', 'Tutto il giorno']], v.allday ? 'a' : 't', k => {
+  const other = {}; // what the side not shown was set to, for a change of mind
+  const setDyn = on => {
+    if (!!v.dyn === on) return;
+    other[on ? 'fixed' : 'dyn'] = { date: v.date, rep: v.rep };
+    const o = other[on ? 'dyn' : 'fixed'];
+    if (o) { v.rep = o.rep; v.date = o.date; }
+    else if (on) { const m = parts(dn(v.date)).m; v.rep = { ...formDefaults(v.date), n: 1, until: v.rep ? v.rep.until : null, freq: 'y', mode: 'pos', mon: m }; place(); }
+    else v.rep = null;
+    if (on) v.dyn = true; else delete v.dyn;
+    drawWhen(); drawRep(); drawBell(); check();
+  };
+  const place = () => { v.date = draft.orig ? floatAgain(v.rep, draft.day) : iso(floatDay(v.rep, draft.day)); };
+  const drawWhen = () => {
+    const f = v.rep, again = () => { place(); drawWhen(); drawRep(); drawBell(); check(); };
+    const time = v.allday ? null : timeInput(v.time, x => { if (v.notify === v.time) { v.notify = x; const i = $('#evNotify'); if (i) i.value = x; } v.time = x; settle(); }, "Ora dell'evento", 'evTime');
+    const kids = [seg([['t', "Orario dell'evento"], ['a', 'Tutto il giorno']], v.allday ? 'a' : 't', k => {
       if (v.allday === (k === 'a')) return;
       v.allday = k === 'a'; if (v.allday) v.notify = '09:00'; else v.notify = v.time; // a fresh start for the notification time, which can be changed below
       drawWhen(); drawBell(); check();
-    }, 'Tipo di evento'),
-    el('div', { class: 'cols', style: 'margin-top:12px' }, dateInput(v.date, d => { followDate(d); settle(); }, 'Data', 'evDate'), v.allday ? null : timeInput(v.time, x => { if (v.notify === v.time) { v.notify = x; const i = $('#evNotify'); if (i) i.value = x; } v.time = x; settle(); }, "Ora dell'evento", 'evTime')));
+    }, 'Tipo di evento'), el('div', { style: 'margin-top:10px' }, seg([['f', 'Data precisa'], ['d', 'Data variabile']], v.dyn ? 'd' : 'f', k => setDyn(k === 'd'), 'Tipo di data'))];
+    if (!v.dyn) kids.push(el('div', { class: 'cols', style: 'margin-top:12px' }, dateInput(v.date, d => { followDate(d); settle(); }, 'Data', 'evDate'), time));
+    else {
+      const last = f.mode === 'last', fem = !last && f.wd === 7;
+      kids.push(el('div', { class: 'cols', style: 'margin-top:12px' },
+        sel([1, 2, 3, 4, -1].map(p => [p, cap(ordWord(p, fem))]), last ? -1 : f.pos, k => { f.pos = +k; if (last && f.pos !== -1) f.mode = 'pos'; again(); }, 'Quale'),
+        sel([...WDAYS.slice(1).map((d, i) => [i + 1, d]), ['wk', 'giorno lavorativo'], ...(last || f.pos === -1 ? [['day', 'giorno']] : [])], last ? 'day' : f.wd, k => { f.mode = k === 'day' ? 'last' : 'pos'; if (k === 'day') f.pos = -1; else f.wd = k === 'wk' ? k : +k; again(); }, 'Giorno')),
+      el('div', { class: 'cols', style: 'margin-top:10px' },
+        sel([[0, 'di ogni mese'], ...MONTHS.map((m, i) => [i + 1, (/^[ao]/.test(m) ? "d'" : 'di ') + m])], f.freq === 'm' ? 0 : f.mon, k => { f.freq = +k ? 'y' : 'm'; if (+k) f.mon = +k; again(); }, 'Mese'), time));
+      const e = draftEvent(v), from = today(), next = [];
+      if (draft.orig && draft.orig.rrule && f.n === 1) e.date = iso(floatDay(f, from));
+      for (let n = Math.max(from, dn(e.date)); next.length < 3; n++) { n = nextOcc(e, n); if (n == null) break; next.push(n); }
+      kids.push(el('p', { class: 'hint', id: 'dynText' }, next.length ? (next.length > 1 ? 'Prossime date: ' : 'Prossima data: ') + joinAnd(next.map((n, i) => i && !(f.wd === 'wk' || last) ? medDate(n) : longDate(n))) + '.' : 'Nessuna data in futuro.'));
+    }
+    when.replaceChildren(...kids);
+  };
   // the weekday (and "first Monday") of the rule follow the date, unless they had been chosen otherwise
   const followDate = d => { const o = formDefaults(v.date), n = formDefaults(d), f = v.rep; v.date = d; if (!f || f.freq === 'x') return; if (sameSet(f.days, o.days)) f.days = n.days; if (f.pos === o.pos && f.wd === o.wd) { f.pos = n.pos; f.wd = n.wd; } };
   const drawRep = () => {
     const f = v.rep, redo = () => { drawRep(); drawBell(); check(); }, kids = [el('h3', {}, 'Ripetizione')];
-    kids.push(sel([['', 'Mai'], ['d', 'Ogni giorno'], ['w', 'Ogni settimana'], ['m', 'Ogni mese'], ['y', 'Ogni anno'], ...(f && f.freq === 'x' ? [['x', 'Regola personalizzata (importata)']] : [])], f ? f.freq : '', k => { v.rep = k === '' ? null : k === 'x' ? f : { ...formDefaults(v.date), n: 1, until: f ? f.until : null, freq: k }; redo(); }, 'Ripetizione'));
+    if (!v.dyn) kids.push(sel([['', 'Mai'], ['d', 'Ogni giorno'], ['w', 'Ogni settimana'], ['m', 'Ogni mese'], ['y', 'Ogni anno'], ...(f && f.freq === 'x' ? [['x', 'Regola personalizzata (importata)']] : [])], f ? f.freq : '', k => { v.rep = k === '' ? null : k === 'x' ? f : { ...formDefaults(v.date), n: 1, until: f ? f.until : null, freq: k }; redo(); }, 'Ripetizione'));
     if (f && f.freq !== 'x') {
       const u = { d: ['giorno', 'giorni'], w: ['settimana', 'settimane'], m: ['mese', 'mesi'], y: ['anno', 'anni'] }[f.freq];
       const n = el('input', { type: 'number', min: 1, max: 999, value: f.n, inputmode: 'numeric', 'aria-label': 'Ogni quanto', onchange: () => { f.n = Math.min(999, Math.max(1, parseInt(n.value, 10) || 1)); n.value = f.n; settle(); } });
       kids.push(el('div', { class: 'cols', style: 'margin-top:10px' }, el('span', { class: 'fix' }, 'Ogni'), n, el('span', {}, u[f.n === 1 ? 0 : 1])));
       if (f.freq === 'w') kids.push(el('div', { class: 'wdpick' }, WDAYS.slice(1).map((d, i) => el('button', { type: 'button', 'aria-label': d, 'aria-pressed': String(f.days.includes(i + 1)), onclick: () => { const on = f.days.includes(i + 1); if (on && f.days.length === 1) return; f.days = on ? f.days.filter(x => x !== i + 1) : [...f.days, i + 1].sort(); redo(); } }, cap(d.slice(0, 3))))));
-      if (f.freq === 'm' || f.freq === 'y') {
+      if (!v.dyn && (f.freq === 'm' || f.freq === 'y')) {
         const D = parts(dn(v.date)), mo = f.freq === 'y' ? ' di ' + MONTHS[D.m - 1] : '';
         kids.push(el('div', { style: 'margin-top:10px' }, sel([['day', f.freq === 'y' ? `Il ${D.d} ${MONTHS[D.m - 1]}` : `Il giorno ${D.d}`], ['last', "L'ultimo giorno" + (mo || ' del mese')], ['pos', 'Un giorno della settimana preciso' + (f.freq === 'y' ? mo : '')]], f.mode, k => { f.mode = k; redo(); }, 'Quale giorno')));
         if (f.mode === 'pos') {
@@ -421,7 +455,7 @@ function renderEvent() {
       }
     }
     if (f) {
-      kids.push(el('span', { class: 'lb' }, 'Fine della ripetizione'), seg([['n', 'Mai'], ['d', 'In una data']], f.until ? 'd' : 'n', k => { if ((k === 'd') === !!f.until) return; f.until = k === 'd' ? iso(ymd(parts(dn(v.date)).y + 1, parts(dn(v.date)).m, parts(dn(v.date)).d)) : null; redo(); }, 'Fine della ripetizione'));
+      kids.push(el('span', { class: 'lb' }, 'Fine della ripetizione'), seg([['n', 'Mai'], ['d', 'In una data']], f.until ? 'd' : 'n', k => { if ((k === 'd') === !!f.until) return; const P = parts(dn(v.date)); f.until = k !== 'd' ? null : iso(v.dyn ? ymd(P.y + 1, P.m + 1, 0) : ymd(P.y + 1, P.m, P.d)); if (v.dyn) drawWhen(); redo(); }, 'Fine della ripetizione'));
       if (f.until) kids.push(el('div', { style: 'margin-top:10px' }, dateInput(f.until, d => { f.until = d; settle(); }, 'Ultimo giorno possibile', 'evUntil')));
       const s = realStart(v);
       kids.push(el('p', { class: 'hint', id: 'repText' }, s == null ? 'Con queste scelte l’evento non cade mai: controlla la data di fine.' : ruleText({ date: iso(s), rrule: ruleOf(v) }) + '.' + (s !== dn(v.date) ? ` La prima volta sarà ${longDate(s)}.` : '')));
@@ -487,19 +521,20 @@ async function commitEvent() {
     putEvents(target, [{ ...neu, id }]);
   } else {
     const w = JSON.parse(d.start), sameRule = JSON.stringify(w.rep) === JSON.stringify(v.rep);
-    const scope = await askScope('Cosa vuoi modificare?', orig, d.day, sameRule);
+    const scope = await askScope('Cosa vuoi modificare?', orig, d.day, sameRule || !v.rep); // a single day can also be moved to a date of its own
     if (!scope) return false;
     if (scope === 'one') { skipDay(from, orig, d.day); putEvents(target, [{ ...neu, date: v.date, rrule: null, ex: [], id: uid() }]); }
     else if (scope === 'next') {
       cutBefore(from, orig, d.day);
       const move = dn(v.date) - d.day;
-      putEvents(target, [{ ...neu, id: uid(), ex: neu.rrule ? orig.ex.map(dn).filter(x => x > d.day).map(x => iso(x + move)) : [] }]);
+      putEvents(target, [{ ...neu, id: uid(), ex: neu.rrule ? orig.ex.map(dn).filter(x => x > d.day).map(x => v.dyn && !sameRule ? floatAgain(v.rep, x) : iso(x + move)) : [] }]);
     } else {
       // everything: the first day moves by as much as the day that was opened
       const move = dn(v.date) - d.day, start = { ...neu, date: iso(dn(orig.date) + move) };
       if (neu.rrule) {
         if (v.rep.freq !== 'x' && !sameRule || move) start.rrule = v.rep.freq === 'x' ? neu.rrule : formToRule(v.rep, v.date);
-        const f = nextOcc({ ...start, ex: [] }, dn(start.date)); start.date = iso(f == null ? s : f); start.ex = orig.ex.map(x => iso(dn(x) + move));
+        const other = v.dyn && !sameRule; if (other) start.date = floatAgain(v.rep, dn(orig.date));
+        const f = nextOcc({ ...start, ex: [] }, dn(start.date)); start.date = iso(f == null ? s : f); start.ex = orig.ex.map(x => other ? floatAgain(v.rep, dn(x)) : iso(dn(x) + move));
       } else start.date = v.date; // no longer repeated: the day that was opened stays
       if (from !== target) dropEvent(from, orig.id);
       putEvents(target, [{ ...start, id: orig.id }]);
