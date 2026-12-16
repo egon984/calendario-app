@@ -49,7 +49,8 @@ def every(p, k):
 def save(p): p.click('#evSave'); wait(p, 700)
 def day(p, d): p.click(f'.month .cell:not(.out):has(.num:text-is("{d}"))'); wait(p, 700)
 ev = lambda p: p.evaluate('[...cals.values()].flatMap(c=>[...c.events.values()].map(e=>({...e,cal:c.name})))')
-def back(p): p.click('.pane:visible [data-back] >> visible=true'); wait(p, 700)
+def back(p):
+    if p.evaluate('state.view') != 'month': p.click('.pane:visible [data-back] >> visible=true'); wait(p, 700)
 def dots(p): return p.evaluate("[...document.querySelectorAll('.month .cell')].filter(c=>c.querySelector('.chip,.more,.dots')).map(c=>iso(+c.dataset.d))")
 
 with sync_playwright() as pw:
@@ -57,8 +58,8 @@ with sync_playwright() as pw:
     # ---------------------------------------------------------------- computer
     p = page(b)
     ok(p.inner_text('#monthTitle') == 'Dicembre 2026', 'titolo del mese'); ok(p.locator('.row[data-cal]').count() == 1, 'calendario iniziale')
-    day(p, 17); ok('giovedì 17 dicembre' in p.inner_text('#dayTitle').lower(), 'giorno'); ok('Nessun evento' in p.inner_text('#dayBody'), 'giorno vuoto')
-    p.click('#dayAdd'); wait(p, 700)
+    day(p, 17); ok('giovedì 17 dicembre' in p.inner_text('#agendaTitle').lower(), 'giorno'); ok('Nessun evento' in p.inner_text('#agendaBody'), 'giorno vuoto')
+    p.click('#monthAdd'); wait(p, 700)
     ok(p.inner_text('#evHead') == 'Nuovo evento', 'titolo iniziale'); new(p, 'Dentista', time='16:00'); ok(p.inner_text('#evHead') == 'Dentista', 'il nome in alto'); ok(p.input_value('#evNotify') == '16:00', "la notifica segue l'ora")
     p.fill('#evNotify', '15:30'); p.dispatch_event('#evNotify', 'change')
     for i in range(5): p.click('#addAlert')
@@ -66,17 +67,17 @@ with sync_playwright() as pw:
     t = p.locator('.alert .when').all_inner_texts(); ok(t[1] == 'Giovedì 17 dicembre 2026, 15:00', 'avviso dall’evento ' + t[1]); ok(t[2] == 'Mercoledì 16 dicembre 2026, 16:00', t[2]); ok('già passato' in t[4], 'passato')
     p.click('text=Notifica (15:30)'); ok(p.locator('.alert .when').nth(1).inner_text().endswith('14:30'), 'avviso dalla notifica')
     p.click("text=Ora dell'evento (16:00)"); p.fill('#evNotes', 'riga\n' * 8); p.screenshot(path=SHOT + '/d-evento.png'); save(p)
-    e = ev(p)[0]; ok(e['time'] == '16:00' and e['notify'] == '15:30' and len(e['alerts']) == 5 and e['base'] == 'event', 'salvato'); ok(p.evaluate('state.view') == 'day', 'torna al giorno')
-    ok('Dentista' in p.inner_text('#dayBody'), 'elenco del giorno'); back(p); ok(dots(p) == ['2026-12-17'], 'nel mese')
+    e = ev(p)[0]; ok(e['time'] == '16:00' and e['notify'] == '15:30' and len(e['alerts']) == 5 and e['base'] == 'event', 'salvato'); ok(p.evaluate('state.view') == 'month', 'torna al giorno')
+    ok('Dentista' in p.inner_text('#agendaBody'), 'elenco del giorno'); back(p); ok(dots(p) == ['2026-12-17'], 'nel mese')
     # first Monday of the month
-    day(p, 7); p.click('#dayAdd'); wait(p, 700); new(p, 'Riunione', time='10:00'); every(p, 'y'); ok(p.locator('[aria-label="Quale giorno"]').count() == 0 and p.locator('#repText').count() == 0, 'ogni anno: niente data ripetuta'); p.screenshot(path=SHOT + '/d-anno.png'); every(p, 'm'); ok(p.evaluate('ruleOf(draft.v)') == 'FREQ=MONTHLY;BYMONTHDAY=7', 'ogni mese: il giorno della data'); p.fill('#evDate', '2026-12-31'); p.dispatch_event('#evDate', 'change'); p.evaluate('document.activeElement.blur()'); wait(p, 300); ok('vengono saltati' in p.inner_text('#evBody'), 'mesi corti'); p.fill('#evDate', '2026-12-07'); p.dispatch_event('#evDate', 'change'); p.evaluate('document.activeElement.blur()'); wait(p, 300); p.click('text=Data variabile'); p.select_option('[aria-label=Mese]', '0')
+    day(p, 7); p.click('#monthAdd'); wait(p, 700); new(p, 'Riunione', time='10:00'); every(p, 'y'); ok(p.locator('[aria-label="Quale giorno"]').count() == 0 and p.locator('#repText').count() == 0, 'ogni anno: niente data ripetuta'); p.screenshot(path=SHOT + '/d-anno.png'); every(p, 'm'); ok(p.evaluate('ruleOf(draft.v)') == 'FREQ=MONTHLY;BYMONTHDAY=7', 'ogni mese: il giorno della data'); p.fill('#evDate', '2026-12-31'); p.dispatch_event('#evDate', 'change'); p.evaluate('document.activeElement.blur()'); wait(p, 300); ok('vengono saltati' in p.inner_text('#evBody'), 'mesi corti'); p.fill('#evDate', '2026-12-07'); p.dispatch_event('#evDate', 'change'); p.evaluate('document.activeElement.blur()'); wait(p, 300); p.click('text=Data variabile'); p.select_option('[aria-label=Mese]', '0')
     ok(p.evaluate('ruleOf(draft.v)') == 'FREQ=MONTHLY;BYDAY=1MO', 'primo lunedì'); p.screenshot(path=SHOT + '/d-ripeti.png'); save(p); back(p)
     p.click('#nextM'); wait(p, 500); ok(dots(p) == ['2027-01-04'], 'primo lunedì ' + str(dots(p))); ok(p.inner_text('#monthTitle') == 'Gennaio 2027', 'mese dopo')
     # weekly, then changes to one / following / all
-    day(p, 5); p.click('#dayAdd'); wait(p, 700); new(p, 'Palestra', time='19:00'); every(p, 'w'); p.click('.wdpick button[aria-label=venerdì]'); save(p); back(p)
+    day(p, 5); p.click('#monthAdd'); wait(p, 700); new(p, 'Palestra', time='19:00'); every(p, 'w'); p.click('.wdpick button[aria-label=venerdì]'); save(p); back(p)
     ok([d for d in dots(p) if d[8:] not in ('04', '01')] == ['2027-01-05', '2027-01-08', '2027-01-12', '2027-01-15', '2027-01-19', '2027-01-22', '2027-01-26', '2027-01-29'], 'settimanale')
     day(p, 12); p.click('.ev:has-text("Palestra")'); wait(p, 700); ok(p.is_disabled('#evSave'), 'Salva spento senza modifiche'); p.fill('#evTitle', 'Palestra corta'); p.click('#evSave'); wait(p, 200); p.screenshot(path=SHOT + '/d-ambito.png'); p.click('text=Solo questo'); wait(p, 700)
-    ok('Palestra corta' in p.inner_text('#dayBody') and p.locator('#dayBody .ev').count() == 1, 'solo questo'); back(p)
+    ok('Palestra corta' in p.inner_text('#agendaBody') and p.locator('#agendaBody .ev').count() == 1, 'solo questo'); back(p)
     day(p, 19); p.click('.ev:has-text("Palestra")'); wait(p, 700); p.fill('#evTime', '20:00'); p.dispatch_event('#evTime', 'change'); p.click('#evSave'); wait(p, 200); p.click('text=Questo e i successivi'); wait(p, 700)
     L = [x for x in ev(p) if x['title'] == 'Palestra']; ok(sorted((x['date'], x['time'], x['rrule']) for x in L) == [('2027-01-05', '19:00', 'FREQ=WEEKLY;BYDAY=TU,FR;UNTIL=20270118'), ('2027-01-19', '20:00', 'FREQ=WEEKLY;BYDAY=TU,FR')], 'successivi ' + str(L)); back(p)
     day(p, 22); p.click('.ev:has-text("Palestra")'); wait(p, 700); p.click('#evDel'); wait(p, 200); p.click('.dialog >> text=Solo questo'); wait(p, 700); ok('2027-01-22' in [x for y in ev(p) for x in y['ex']], 'eliminato solo questo')
@@ -86,7 +87,7 @@ with sync_playwright() as pw:
     r = [x for x in ev(p) if x['title'] == 'Riunione']; ok(len(r) == 1 and r[0]['rrule'] == 'FREQ=MONTHLY;BYDAY=2TU', str(r)); ok(r[0]['date'] == '2026-12-08', 'spostata ' + r[0]['date'])
     back(p)
     # a floating date: the second Sunday of May
-    day(p, 23); p.click('#dayAdd'); wait(p, 700); new(p, 'Festa della mamma', allday=True); p.click('text=Data variabile'); p.select_option('[aria-label=Quale]', '2'); p.select_option('[aria-label=Giorno]', '7'); p.select_option('[aria-label=Mese]', '5')
+    day(p, 23); p.click('#monthAdd'); wait(p, 700); new(p, 'Festa della mamma', allday=True); p.click('text=Data variabile'); p.select_option('[aria-label=Quale]', '2'); p.select_option('[aria-label=Giorno]', '7'); p.select_option('[aria-label=Mese]', '5')
     ok(p.inner_text('#dynText') == 'Prossime date: domenica 9 maggio 2027, 14 maggio 2028 e 13 maggio 2029.', p.inner_text('#dynText')); ok(p.locator('#repText').count() == 0 and p.locator('#evDate').count() == 0, 'niente doppioni'); ok('seconda' in p.inner_text('[aria-label=Quale]').lower(), 'femminile'); p.evaluate("$('#evBody').scrollTop=0"); p.screenshot(path=SHOT + '/d-variabile.png')
     p.click('#addAlert'); p.select_option('select[aria-label="Unità di tempo"]', 'w'); save(p); F = lambda: [x for x in ev(p) if x['title'].startswith('Festa')]; r = F()[0]; ok((r['date'], r['rrule'], r['time']) == ('2027-05-09', 'FREQ=YEARLY;BYMONTH=5;BYDAY=2SU', None), str(r))
     ics = p.evaluate("toICS({name:'x',color:'#000000',list:[cleanEvent(%s)]})" % json.dumps(r)); ok('DTSTART;VALUE=DATE:20270509' in ics and 'RRULE:FREQ=YEARLY;BYMONTH=5;BYDAY=2SU' in ics, 'ics standard'); ok(p.evaluate("t=>parseICS(t).events[0].rrule", ics) == r['rrule'], 'ics di ritorno')
@@ -95,7 +96,7 @@ with sync_playwright() as pw:
     opn(2028, 5, 14); p.click('text=Data precisa'); ok(p.input_value('#evDate') == '2028-05-14', 'data precisa di quella volta'); p.click('text=Data variabile'); ok(p.is_disabled('#evSave'), 'ripensamento senza modifiche'); p.click('text=Data precisa'); p.fill('#evDate', '2028-05-21'); p.dispatch_event('#evDate', 'change'); p.click('#evSave'); wait(p, 300); p.click('text=Solo questo'); wait(p, 700)
     ok(sorted((x['date'], x['rrule'], tuple(x['ex'])) for x in F()) == [('2027-05-09', r['rrule'], ('2028-05-14',)), ('2028-05-21', None, ())], 'una volta sola spostata ' + str(F())); p.evaluate("dropEvent(calendars()[0],'%s')" % [x for x in F() if not x['rrule']][0]['id']); p.evaluate("go({view:'month'})"); wait(p, 700)
     opn(2029, 5, 13); p.select_option('[aria-label=Quale]', '-1'); p.select_option('[aria-label=Mese]', '3'); p.click('#evSave'); wait(p, 300); p.click('.dialog >> text=Tutti'); wait(p, 700); x = F(); ok(len(x) == 1 and (x[0]['date'], x[0]['rrule'], x[0]['ex']) == ('2027-03-28', 'FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU', ['2028-03-26']), 'regola cambiata per tutti ' + str(x)); p.evaluate("go({view:'month'})"); wait(p, 700)
-    opn(2027, 3, 28); p.select_option('[aria-label=Giorno]', 'day'); p.select_option('[aria-label=Mese]', '0'); ok(p.evaluate('ruleOf(draft.v)') == 'FREQ=MONTHLY;BYMONTHDAY=-1' and 'giovedì 31 dicembre 2026' in p.inner_text('#dynText'), p.inner_text('#dynText')); p.select_option('[aria-label=Quale]', '1'); ok(p.input_value('[aria-label=Giorno]') == '7', 'torna al giorno della settimana'); p.evaluate('draft=null'); p.evaluate("dropEvent(calendars()[0],'%s');go({view:'month'})" % F()[0]['id']); wait(p, 700); p.evaluate("jump(today(),false)"); wait(p, 700)
+    opn(2027, 3, 28); p.select_option('[aria-label=Giorno]', 'day'); p.select_option('[aria-label=Mese]', '0'); ok(p.evaluate('ruleOf(draft.v)') == 'FREQ=MONTHLY;BYMONTHDAY=-1' and 'giovedì 31 dicembre 2026' in p.inner_text('#dynText'), p.inner_text('#dynText')); p.select_option('[aria-label=Quale]', '1'); ok(p.input_value('[aria-label=Giorno]') == '7', 'torna al giorno della settimana'); p.evaluate('draft=null'); p.evaluate("dropEvent(calendars()[0],'%s');go({view:'month'})" % F()[0]['id']); wait(p, 700); p.evaluate("jump(today())"); wait(p, 700)
     # every kind of repetition already saved: opened it reads the same, and saved again it gives the same days
     R = ['FREQ=DAILY', 'FREQ=DAILY;INTERVAL=3', 'FREQ=WEEKLY', 'FREQ=WEEKLY;BYDAY=TU,FR', 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE,SU', 'FREQ=WEEKLY;BYDAY=TU;UNTIL=20280301', 'FREQ=MONTHLY', 'FREQ=MONTHLY;BYMONTHDAY=29', 'FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=29;UNTIL=20290101', 'FREQ=MONTHLY;BYMONTHDAY=-1', 'FREQ=MONTHLY;BYDAY=-1TU', 'FREQ=MONTHLY;INTERVAL=2;BYDAY=2SU', 'FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1', 'FREQ=YEARLY', 'FREQ=YEARLY;INTERVAL=2', 'FREQ=YEARLY;INTERVAL=2;BYMONTH=12;BYMONTHDAY=29', 'FREQ=YEARLY;BYMONTH=5;BYDAY=2SU', 'FREQ=YEARLY;INTERVAL=2;BYMONTH=5;BYDAY=2SU', 'FREQ=MONTHLY;BYMONTHDAY=1,15', 'FREQ=YEARLY;BYDAY=20MO', 'FREQ=WEEKLY;INTERVAL=2;WKST=SU;BYDAY=SU,MO']
     days = lambda i: p.evaluate("i=>{const e=cals.get('personale').events.get(i);return expand(e,dn('2026-01-01'),dn('2045-01-01')).map(iso)}", i); wrong = []
@@ -109,10 +110,11 @@ with sync_playwright() as pw:
             if not same or now != was: wrong.append((rule, nth, same, was[:4], now[:4]))
             p.evaluate("i=>{dropEvent(cals.get('personale'),i);go({view:'month'})}", i); wait(p, 600)
     ok(not wrong, f'ripetizioni già salvate intatte {wrong}')
-    day(p, 23); p.click('#dayAdd'); wait(p, 700); new(p, 'Bolletta', time='10:00'); ok(p.locator('[aria-label="Ogni quanto"]').count() == 0, 'spenta: nient’altro'); every(p, 'y'); p.fill('[aria-label="Ogni quanto"]', '2'); p.evaluate('document.activeElement.blur()'); wait(p, 300); ok(p.evaluate("$('.every').innerText.replace(/\\s+/g,' ')").startswith('Ogni') and p.evaluate("$('.every select').selectedOptions[0].textContent") == 'anni' and 'Ogni anno' not in p.inner_text('#evBody'), 'ogni 2 anni, detto una volta'); p.locator('.every').scroll_into_view_if_needed(); p.screenshot(path=SHOT + '/d-ogni2.png')
+    p.evaluate('jump(today())'); wait(p, 600)
+    day(p, 23); p.click('#monthAdd'); wait(p, 700); new(p, 'Bolletta', time='10:00'); ok(p.locator('[aria-label="Ogni quanto"]').count() == 0, 'spenta: nient’altro'); every(p, 'y'); p.fill('[aria-label="Ogni quanto"]', '2'); p.evaluate('document.activeElement.blur()'); wait(p, 300); ok(p.evaluate("$('.every').innerText.replace(/\\s+/g,' ')").startswith('Ogni') and p.evaluate("$('.every select').selectedOptions[0].textContent") == 'anni' and 'Ogni anno' not in p.inner_text('#evBody'), 'ogni 2 anni, detto una volta'); p.locator('.every').scroll_into_view_if_needed(); p.screenshot(path=SHOT + '/d-ogni2.png')
     p.click('#evRep'); ok(p.evaluate('ruleOf(draft.v)') is None, 'spenta'); p.click('#evRep'); ok(p.evaluate('ruleOf(draft.v)') == 'FREQ=YEARLY;INTERVAL=2;BYMONTH=12;BYMONTHDAY=23', 'riaccesa com’era'); p.evaluate("draft=null;go({view:'month'})"); wait(p, 700)
     # the wheel of the iPhone: many changes while the field is open, which must stay the same field
-    day(p, 23); p.click('#dayAdd'); wait(p, 700); new(p, 'Ruota', time='10:00'); p.click('#addAlert'); every(p, 'w'); p.click('text=In una data')
+    day(p, 23); p.click('#monthAdd'); wait(p, 700); new(p, 'Ruota', time='10:00'); p.click('#addAlert'); every(p, 'w'); p.click('text=In una data')
     for sel_, vals in (('#evNotify', ['09:59', '09:45', '08:45']), ('#evUntil', ['2027-02-01', '2027-03-01', '2027-03-10']), ('#evTime', ['11:00', '12:00', '12:30']), ('#evDate', ['2026-12-24', '2026-12-25'])):
         p.focus(sel_); p.evaluate("s=>{window.was=document.querySelector(s)}", sel_)
         for x in vals: p.evaluate("([s,x])=>{const i=document.querySelector(s);i.value=x;i.dispatchEvent(new Event('input',{bubbles:true}));i.dispatchEvent(new Event('change',{bubbles:true}))}", [sel_, x]); wait(p, 400)
@@ -121,10 +123,10 @@ with sync_playwright() as pw:
     p.focus('.alert input'); p.fill('.alert input', '20'); p.click('[aria-label="Togli questo avviso"]'); wait(p, 400); ok(p.locator('.alert').count() == 0, 'il tocco dopo la scrittura non si perde')
     p.focus('#evNotify'); p.evaluate("(()=>{const i=document.querySelector('#evNotify');i.value='07:15';i.dispatchEvent(new Event('change',{bubbles:true}))})()"); save(p); r = [x for x in ev(p) if x['title'] == 'Ruota'][0]; ok((r['notify'], r['time'], r['date'], r['rrule']) == ('07:15', '12:30', '2026-12-25', 'FREQ=WEEKLY;BYDAY=FR;UNTIL=20270310'), 'salvato subito dopo la rotella ' + str(r)); p.evaluate("dropEvent(calendars()[0],'%s')" % r['id']); back(p)
     # deleting asks first
-    day(p, 23); p.click('#dayAdd'); wait(p, 700); new(p, 'Da togliere', time='10:00'); save(p); p.click('.ev:has-text("Da togliere")'); wait(p, 700); p.click('#evDel'); wait(p, 200); p.screenshot(path=SHOT + '/d-elimina.png'); ok('Eliminare “Da togliere”?' in p.inner_text('.dialog'), 'chiede conferma'); p.click('.dialog >> text=Annulla'); wait(p, 300); ok(p.evaluate('state.view') == 'event' and any(x['title'] == 'Da togliere' for x in ev(p)), 'annullato: resta')
-    p.click('#evDel'); wait(p, 200); p.click('.dialog .danger'); wait(p, 700); ok(p.evaluate('state.view') == 'day' and not any(x['title'] == 'Da togliere' for x in ev(p)), 'eliminato dopo la conferma'); back(p)
+    day(p, 23); p.click('#monthAdd'); wait(p, 700); new(p, 'Da togliere', time='10:00'); save(p); p.click('.ev:has-text("Da togliere")'); wait(p, 700); p.click('#evDel'); wait(p, 200); p.screenshot(path=SHOT + '/d-elimina.png'); ok('Eliminare “Da togliere”?' in p.inner_text('.dialog'), 'chiede conferma'); p.click('.dialog >> text=Annulla'); wait(p, 300); ok(p.evaluate('state.view') == 'event' and any(x['title'] == 'Da togliere' for x in ev(p)), 'annullato: resta')
+    p.click('#evDel'); wait(p, 200); p.click('.dialog .danger'); wait(p, 700); ok(p.evaluate('state.view') == 'month' and not any(x['title'] == 'Da togliere' for x in ev(p)), 'eliminato dopo la conferma'); back(p)
     # unsaved changes
-    day(p, 20); p.click('#dayAdd'); wait(p, 700); p.fill('#evTitle', 'Bozza'); p.go_back(); wait(p, 300); ok(p.locator('.dialog').count() == 1 and p.evaluate('state.view') == 'event', 'chiede prima di uscire'); p.click('text=Non salvare'); wait(p, 800); ok(p.evaluate('state.view') == 'day', 'esce senza salvare'); back(p)
+    day(p, 20); p.click('#monthAdd'); wait(p, 700); p.fill('#evTitle', 'Bozza'); p.go_back(); wait(p, 300); ok(p.locator('.dialog').count() == 1 and p.evaluate('state.view') == 'event', 'chiede prima di uscire'); p.click('text=Non salvare'); wait(p, 800); ok(p.evaluate('state.view') == 'month', 'esce senza salvare'); back(p)
     p.evaluate("go({view:'month'})"); wait(p, 400)
     # calendars: new, list, hide, bell
     p.click('text=Nuovo calendario'); wait(p, 200); p.fill('.dialog input[type=text]', 'Lavoro'); p.screenshot(path=SHOT + '/d-nuovocal.png'); p.click('text=Crea'); wait(p, 300)
@@ -145,8 +147,12 @@ with sync_playwright() as pw:
     p.click('#listBody .ev:has-text("Dentista")'); wait(p, 700); p.fill('#evNotes', 'portare la tessera'); save(p); ok(on() == ['Dentista'], 'evidenziato dopo il salvataggio'); p.click('#goMonth'); wait(p, 500); p.click('.row[data-cal] .name:has-text("Personale")'); wait(p, 500); ok(on() == [], 'uscendo dall’elenco si azzera'); p.click('#goMonth'); wait(p, 500)
     # date chooser
     p.click('#monthTitle'); wait(p, 200); p.locator('#dateIn').press_sequentially('14032031'); ok(p.input_value('#dateIn') == '14/03/2031', 'data scritta'); p.screenshot(path=SHOT + '/d-data.png'); p.keyboard.press('Enter'); wait(p, 500)
-    ok(p.inner_text('#monthTitle') == 'Marzo 2031' and p.locator('.cell.goal .num').inner_text() == '14', 'vai alla data'); p.click('#todayBtn'); wait(p, 500)
+    ok(p.inner_text('#monthTitle') == 'Marzo 2031' and p.locator('.cell.sel .num').inner_text() == '14', 'vai alla data'); p.click('#todayBtn'); wait(p, 500)
     p.click('#monthTitle'); wait(p, 200); p.click('[aria-label="Anno successivo"]'); p.click('.mgrid >> text=Giugno'); wait(p, 500); ok(p.inner_text('#monthTitle') == 'Giugno 2027', 'anno e mese'); p.click('#todayBtn'); wait(p, 500)
+    day(p, 17)
+    for w, hh in ((1920, 1000), (900, 700), (1280, 800)):
+        p.set_viewport_size({'width': w, 'height': hh}); wait(p, 500); r = p.evaluate("(()=>{const q=x=>$(x).getBoundingClientRect();return [q('#sidebar').right,q('#months').left,q('#months').right,q('#agenda').left,q('#agenda').right]})()"); ok(r[0] == r[1] and abs(r[2] - r[3]) < 1 and r[4] == w, f'mese a sinistra, eventi a destra a {w} {r}'); p.screenshot(path=SHOT + f'/d-{w}.png')
+    ok('Giovedì 17' in p.inner_text('#agendaTitle') and 'Dentista' in p.inner_text('#agendaBody') and p.locator('#monthAdd').is_visible(), 'eventi del giorno scelto')
     # export everything, then restore into a clean browser
     p.click('#setBtn'); wait(p, 300); ok('Frederic Bontemps' in p.inner_text('#about') and 'Versione ' in p.inner_text('#about'), 'informazioni'); p.locator('#about').scroll_into_view_if_needed(); p.screenshot(path=SHOT + '/d-about.png'); p.screenshot(path=SHOT + '/d-imp.png')
     with p.expect_download() as d: p.click('#expAll')
@@ -197,11 +203,11 @@ with sync_playwright() as pw:
     p.evaluate("dropEvent(calendars()[0],'cima')")
     p.go_back(); wait(p, 800); ok(p.evaluate('state.view') == 'month' and on() == ['Dentista'] and 'Giovedì 17' in p.inner_text('#agendaTitle'), 'indietro: stesso giorno, evento evidenziato')
     p.tap('.cell:not(.out):has(.num:text-is("22"))'); wait(p, 300); ok('Nessun evento' in p.inner_text('#agendaBody'), 'giorno vuoto'); p.tap('#monthAdd'); wait(p, 800); ok(p.input_value('#evDate') == '2026-12-22', 'nuovo evento nel giorno scelto'); p.fill('#evTitle', 'Spostato'); p.fill('#evDate', '2027-02-10'); p.dispatch_event('#evDate', 'change'); p.evaluate('document.activeElement.blur()'); wait(p, 300); p.tap('#evSave'); wait(p, 800)
-    ok(p.inner_text('#monthTitle') == 'Febbraio 2027' and 'Spostato' in p.inner_text('#agendaBody'), 'dopo il salvataggio si vede dov’è ' + p.inner_text('#monthTitle')); p.evaluate("dropEvent(calendars().find(c=>[...c.events.values()].some(e=>e.title==='Spostato')),[...cals.values()].flatMap(c=>[...c.events.values()]).find(e=>e.title==='Spostato').id);jump(today(),false)"); wait(p, 700)
+    ok(p.inner_text('#monthTitle') == 'Febbraio 2027' and 'Spostato' in p.inner_text('#agendaBody'), 'dopo il salvataggio si vede dov’è ' + p.inner_text('#monthTitle')); p.evaluate("dropEvent(calendars().find(c=>[...c.events.values()].some(e=>e.title==='Spostato')),[...cals.values()].flatMap(c=>[...c.events.values()]).find(e=>e.title==='Spostato').id);jump(today())"); wait(p, 700)
     for w, hh in ((375, 667), (430, 932), (844, 390), (932, 430), (667, 375)):
         p.set_viewport_size({'width': w, 'height': hh}); wait(p, 400); p.evaluate("toMonth(2027,8)"); wait(p, 700); p.screenshot(path=SHOT + f'/t-{w}.png'); ok(p.evaluate("[...document.querySelectorAll('.month .cell')].every(c=>c.scrollHeight<=c.clientHeight+1)"), f'sei settimane ci stanno a {w}x{hh}'); h = H(); ok(h[1] - h[0] > 200, f'spazio per gli eventi a {w}x{hh} ' + str(h));
         if w > hh: r = p.evaluate("(()=>{const a=$('#agenda').getBoundingClientRect(),m=$('#months').getBoundingClientRect();return [m.left,m.right,a.left,a.right,innerWidth]})()"); ok(r[0] == 0 and abs(r[1] - r[4] / 2) < 2 and abs(r[2] - r[4] / 2) < 2 and r[3] == r[4] and not p.locator('#sidebar').is_visible(), f'girato: sinistra e destra a {w}x{hh} ' + str(r))
-        p.evaluate("jump(today(),false)"); wait(p, 700)
+        p.evaluate("jump(today())"); wait(p, 700)
     p.set_viewport_size({'width': 390, 'height': 780}); wait(p, 400); p.tap('#toCals'); wait(p, 800); ok(p.evaluate('state.view') == 'cals', 'calendari'); p.screenshot(path=SHOT + '/t-cal.png')
     p.tap('.row:has-text("Personale") .name'); wait(p, 800); p.screenshot(path=SHOT + '/t-elenco.png'); p.tap('#listPane [data-back]'); wait(p, 800); ok(p.evaluate('state.view') == 'cals', 'elenco → calendari'); p.tap('#goMonth'); wait(p, 800); ok(p.evaluate('state.view') == 'month', 'vista mese')
     ok(not p.errs, 'errori telefono ' + str(p.errs)); p.context.close()

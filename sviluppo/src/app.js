@@ -62,10 +62,10 @@ function openMenu(anchor, items, pos = null) {
 }
 
 /* =================== navigation =================== */
-const state = { view: 'month', y: 0, m: 0, goal: null, cal: null, day: null, sel: null, picked: null }; // sel: the day whose events are under the month, on the phone
+const state = { view: 'month', y: 0, m: 0, cal: null, day: null, sel: null, picked: null }; // sel: the day whose events are shown beside (or under) the month
 // picked: the event last opened, lit in the lists
-const PANE = { cals: '#sidebar', month: '#monthPane', list: '#listPane', day: '#dayPane', event: '#eventPane' };
-const DEPTH = { cals: 0, month: 1, list: 1, day: 2, event: 3 };
+const PANE = { cals: '#sidebar', month: '#monthPane', list: '#listPane', event: '#eventPane' };
+const DEPTH = { cals: 0, month: 1, list: 1, event: 3 };
 const EASE = 'cubic-bezier(.32,.45,.25,1)';
 let motion = false, slideDone = null;
 function slide(out, into, axis, dir, clean = null) {
@@ -81,21 +81,20 @@ function slide(out, into, axis, dir, clean = null) {
 function show(s) { // draws a view and slides it in
   const old = { ...state };
   if (s.view === 'cals' && wide()) s = { ...s, view: 'month' };
-  if (s.view === 'day' && !wide()) { select(s.day); s = { view: 'month' }; } // on the phone a day is shown under the month
+  if (s.view === 'day') { select(s.day); s = { view: 'month' }; } // a day is shown together with its month
   if (s.view === 'list' && !cals.has(s.cal)) s = { view: 'month' };
   if (s.view === 'event') { if (!openEvent(s)) s = { view: 'month' }; }
   const anim = motion && !reduced();
   let ghost = null;
   if (anim && wide() && old.view === 'list' && s.view === 'list' && old.cal !== s.cal) { ghost = $('#listPane').cloneNode(true); ghost.removeAttribute('id'); $$('[id]', ghost).forEach(x => x.removeAttribute('id')); $('#app').append(ghost); ghost.style.display = 'flex'; }
-  if ((s.view === 'month' && (wide() || old.view !== 'event')) || s.view === 'cals' || (s.view === 'list' && s.cal !== state.cal)) state.picked = null;
+  if ((s.view === 'month' && old.view !== 'event') || s.view === 'cals' || (s.view === 'list' && s.cal !== state.cal)) state.picked = null;
   state.view = s.view;
   if (s.cal) state.cal = s.cal;
   if (s.day != null) state.day = s.day;
   document.body.dataset.view = s.view;
   refresh(s.view === 'list' && (old.view !== 'event' || old.cal !== s.cal));
-  // from the top each time (a hidden pane ignores scrolling, so only now); coming back to a day, where one was
+  // from the top each time (a hidden pane ignores scrolling, so only now)
   if (s.view === 'event') $('#evBody').scrollTop = 0;
-  if (s.view === 'day' && old.view !== 'event') $('#dayBody').scrollTop = 0;
   if (old.view === 'event' && PANE[s.view]) { const r = $(PANE[s.view] + ' .ev.on'); if (r) r.scrollIntoView({ block: 'nearest' }); } // it may have moved
   if (!anim) return;
   if (ghost) return slide(ghost, $('#listPane'), 'Y', listIndex(s.cal) > listIndex(old.cal) ? 1 : -1, () => ghost.remove());
@@ -152,7 +151,6 @@ function refresh(scroll = false) {
   if (state.view === 'list' && !cals.has(state.cal)) { state.view = 'month'; document.body.dataset.view = 'month'; }
   if (state.view === 'month' || state.view === 'cals') renderMonth();
   if (state.view === 'list') renderList(scroll);
-  if (state.view === 'day') renderDay();
   if (state.view === 'event' && draft && draft.look) draft.look();
 }
 function showNet() {
@@ -167,7 +165,7 @@ function renderCals() {
   const sig = rev + state.view + state.cal + wide();
   if (sig === calSig) return; calSig = sig;
   const box = $('#calList'), top = box.scrollTop; box.textContent = '';
-  const main = wide() ? ['month', 'day', 'event'].includes(state.view) && !fromList() : false;
+  const main = wide() ? ['month', 'event'].includes(state.view) && !fromList() : false;
   box.append(el('div', { class: 'row plain' + (main ? ' on' : '') }, el('button', { class: 'name', id: 'goMonth', onclick: () => go({ view: 'month' }) }, icon('month'), el('span', {}, 'Vista mese'))), el('div', { class: 'sep' }));
   for (const c of calendars()) {
     const row = el('div', { class: 'row' + (c.hidden ? ' off' : '') + (wide() && c.id === state.cal && (state.view === 'list' || fromList()) ? ' on' : ''), style: tint(c.color), 'data-cal': c.id },
@@ -225,12 +223,12 @@ $('#syncBtn').addEventListener('click', () => { net.lastErr = null; syncNow(); }
 ['lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato', 'domenica'].forEach(d => $('#wdays').append(el('span', { 'aria-label': d }, cap(d.slice(0, 3)))));
 const shift = (y, m, k) => { const n = y * 12 + m - 1 + k; return { y: Math.floor(n / 12), m: n % 12 + 1 }; };
 function buildMonth(y, m) {
-  const first = ymd(y, m, 1), a = first - wdOf(first) + 1, last = first + dim(y, m) - 1, b = last + 7 - wdOf(last), map = eventsBetween(a, b), t = today(), big = wide();
+  const first = ymd(y, m, 1), a = first - wdOf(first) + 1, last = first + dim(y, m) - 1, b = last + 7 - wdOf(last), map = eventsBetween(a, b), t = today(), big = wide() && $('#months').clientWidth >= 560; // names need room: in a narrow month, dots as on the phone
   const rows = (b - a + 1) / 7, H = $('#months').clientHeight, room = Math.max(0, Math.floor((H / rows - 38) / 21));
   const box = el('div', { class: 'month', 'data-m': `${y}-${m}` });
   for (let d = a; d <= b; d++) {
     const P = parts(d), evs = map.get(d) || [];
-    const cell = el('button', { class: 'cell' + (P.m !== m ? ' out' : '') + (d === t ? ' today' : '') + (wdOf(d) === 7 ? ' sun' : '') + (d === state.goal ? ' goal' : '') + (d === state.sel && P.m === m ? ' sel' : ''), 'data-d': d, 'aria-label': `${longDate(d)}${evs.length ? ', ' + plural(evs.length, 'evento', 'eventi') : ''}`, onclick: () => openDay(d) }, el('span', { class: 'num' }, P.d));
+    const cell = el('button', { class: 'cell' + (P.m !== m ? ' out' : '') + (d === t ? ' today' : '') + (wdOf(d) === 7 ? ' sun' : '') + (d === state.sel && P.m === m ? ' sel' : ''), 'data-d': d, 'aria-label': `${longDate(d)}${evs.length ? ', ' + plural(evs.length, 'evento', 'eventi') : ''}`, onclick: () => openDay(d) }, el('span', { class: 'num' }, P.d));
     if (evs.length && big) {
       const n = evs.length <= room ? evs.length : Math.max(0, room - 1);
       const chips = evs.slice(0, n).map(({ c, e }) => el('span', { class: 'chip' + (e.time ? '' : ' full'), style: tint(c.color), title: titleOf(e) }, e.time ? el('b', {}, e.time) : null, titleOf(e)));
@@ -264,12 +262,12 @@ function toMonth(y, m, x = 0, next = null) {
   const done = monthAnim = () => { if (monthAnim !== done) return; monthAnim = null; a.cancel(); b.cancel(); neu.style.transform = ''; box.replaceChildren(neu); };
   b.onfinish = done;
 }
-const step = k => { state.goal = null; const n = shift(state.y, state.m, k); toMonth(n.y, n.m); };
+const step = k => { const n = shift(state.y, state.m, k); toMonth(n.y, n.m); };
 $('#prevM').addEventListener('click', () => step(-1));
 $('#nextM').addEventListener('click', () => step(1));
 function select(day) { const P = parts(day); state.sel = day; state.y = P.y; state.m = P.m; }
-function jump(day, mark = true) { state.goal = mark && wide() ? day : null; state.sel = day; const P = parts(day); if (P.y === state.y && P.m === state.m) renderMonth(); else toMonth(P.y, P.m); }
-$('#todayBtn').addEventListener('click', () => jump(today(), false));
+function jump(day) { state.sel = day; const P = parts(day); if (P.y === state.y && P.m === state.m) renderMonth(); else toMonth(P.y, P.m); }
+$('#todayBtn').addEventListener('click', () => jump(today()));
 // swipe: the page follows the finger, with the next month beside it
 let drag = null;
 const mbox = $('#months');
@@ -290,7 +288,7 @@ const endSwipe = e => {
   if (!d) return;
   const k = d.x < 0 ? 1 : -1, fast = Math.abs(d.x) / Math.max(1, e.timeStamp - t.at) > .35, pass = e.type === 'touchend' && (Math.abs(d.x) > d.w * .3 || (fast && Math.abs(d.x) > 24));
   d.cur.style.transform = ''; if (d.side[-k]) d.side[-k].remove();
-  if (pass) { state.goal = null; toMonth(d.side[k]._m.y, d.side[k]._m.m, d.x, d.side[k]); return; }
+  if (pass) { toMonth(d.side[k]._m.y, d.side[k]._m.m, d.x, d.side[k]); return; }
   if (!reduced()) { const o = { duration: 200, easing: EASE }; d.cur.animate([{ transform: `translateX(${d.x}px)` }, { transform: 'none' }], o); d.side[k].animate([{ transform: `translateX(${d.x + k * d.w}px)` }, { transform: `translateX(${k * d.w}px)` }], o).onfinish = () => d.side[k].remove(); } else d.side[k].remove();
 };
 mbox.addEventListener('touchend', endSwipe); mbox.addEventListener('touchcancel', endSwipe);
@@ -317,7 +315,7 @@ $('#monthTitle').addEventListener('click', async () => {
     res = { day: ymd(+m[3], +m[2], +m[1]) }; return true;
   } }] });
   if (!v || !res) return;
-  if (res.day != null) jump(res.day); else { state.goal = null; toMonth(res.y, res.m); }
+  if (res.day != null) jump(res.day); else toMonth(res.y, res.m);
 });
 
 /* =================== day and calendar lists =================== */
@@ -326,10 +324,8 @@ function evRow(c, e, day, sub, from) {
     el('span', { class: 'lead' + (sub && !e.notify ? ' mid' : '') }, el('span', { class: 'dot' }, el('i')), e.notify ? el('span', { class: 'nb' + (c.muted ? '' : ' on'), role: 'img', 'aria-label': c.muted ? 'Notifiche del calendario disattivate' : 'Con notifica', title: c.muted ? 'Notifiche del calendario disattivate' : 'Con notifica' }, icon('bell')) : null),
     el('span', { class: 'tx' }, el('span', { class: 'tt', style: 'display:block' }, titleOf(e)), sub ? el('span', { class: 'sb', style: 'display:block' }, sub) : null));
 }
-// on the computer a day opens its own screen; on the phone its events are in the lower half
+// the events of the chosen day are in the other half of the screen
 const openDay = d => {
-  state.goal = null;
-  if (wide()) return go({ view: 'day', day: d });
   if (d === state.sel) return;
   state.picked = null; state.sel = d;
   const P = parts(d); if (P.y !== state.y || P.m !== state.m) return toMonth(P.y, P.m);
@@ -339,16 +335,10 @@ function markSel(box) { $$('.cell.sel', box).forEach(x => x.classList.remove('se
 const dayRows = (d, from) => { const evs = eventsBetween(d, d).get(d) || []; return evs.length ? evs.map(({ c, e }) => evRow(c, e, d, e.time, from)) : [el('div', { class: 'empty' }, 'Nessun evento in questo giorno')]; };
 let agendaDay = null;
 function renderAgenda() {
-  if (wide() || state.sel == null) return;
+  if (state.sel == null) return;
   const d = state.sel, body = $('#agendaBody'), top = d === agendaDay ? body.scrollTop : 0; agendaDay = d;
   $('#agendaTitle').textContent = cap(longDate(d)) + (d === today() ? ' · oggi' : '');
   body.replaceChildren(...dayRows(d, 'month')); body.scrollTop = top;
-}
-function renderDay() {
-  const d = state.day, body = $('#dayBody'), top = body.scrollTop;
-  $('#dayTitle').textContent = cap(longDate(d)) + (d === today() ? ' · oggi' : '');
-  body.replaceChildren(...dayRows(d, 'day'));
-  body.scrollTop = top;
 }
 function renderList(toNow) {
   const c = cals.get(state.cal), body = $('#listBody'), t = today(), top = body.scrollTop;
@@ -374,7 +364,6 @@ async function newEvent(day, c, from) {
   go({ view: 'event', cal: c.id, id: null, day, from });
 }
 $('#monthAdd').addEventListener('click', () => newEvent(state.sel, firstCal(), 'month'));
-$('#dayAdd').addEventListener('click', () => newEvent(state.day, firstCal(), 'day'));
 $('#listAdd').addEventListener('click', () => newEvent(today(), cals.get(state.cal), 'list'));
 
 /* =================== event =================== */
@@ -607,7 +596,7 @@ async function commitEvent() {
     const was = snoozed(d.cal, orig.id, d.day), day = dn(v.date);
     if (was && (target.id !== d.cal || state.picked !== orig.id || day !== d.day)) { keepSnooze(d.cal, orig.id, d.day, 0); keepSnooze(target.id, state.picked, day, was.ts); }
   }
-  if (!wide() && d.from !== 'list') select(s); // the event just saved is there under the month
+  if (d.from !== 'list') select(s); // the event just saved is there with the month
   LS.set('lastCal', target.id);
   draft = null;
   if (target.hidden) toast(`Salvato in “${target.name}”, che ora è nascosto`);
@@ -921,7 +910,7 @@ async function finishDropbox(code, verifier, redirect, purpose = 'main') {
 addEventListener('keydown', e => {
   if (locked() || $('.scrim:not(.closing)')) return;
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
-  if (e.key === 'Escape') { if (!$('#settingsPane').classList.contains('hidden')) hideSettings(); else if (state.view === 'day' || state.view === 'event') back(); return; }
+  if (e.key === 'Escape') { if (!$('#settingsPane').classList.contains('hidden')) hideSettings(); else if (state.view === 'event') back(); return; }
   if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'Enter') && state.view === 'event') { e.preventDefault(); if (!$('#evSave').disabled) $('#evSave').click(); return; }
   if (!typing && state.view === 'month' && !e.ctrlKey && !e.metaKey && !e.altKey && $('#settingsPane').classList.contains('hidden')) { if (e.key === 'ArrowLeft' || e.key === 'PageUp') step(-1); if (e.key === 'ArrowRight' || e.key === 'PageDown') step(1); }
 });
