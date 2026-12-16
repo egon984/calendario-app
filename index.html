@@ -146,12 +146,13 @@ header.bar h1 { font-size: 18px; font-weight: 700; margin: 0 8px; flex: 1; min-w
 .evs > * { max-width: 760px; margin-left: auto; margin-right: auto; }
 .ev { display: flex; align-items: flex-start; gap: 12px; width: 100%; border: 0; background: transparent; text-align: left; border-radius: 10px; padding: 9px 10px; min-height: 56px; }
 /* the dot beside the name, the bell below it: each sits on a line of the same text as its neighbour and is centred on the
-   height of its capitals, so it is right whatever font the device uses */
+   height of its letters, so it is right whatever font the device uses */
 .ev .lead { flex: none; width: 16px; text-align: center; }
 .ev .lead.mid { align-self: center; position: relative; top: .94px; } /* no bell: halfway between the two lines; the pixel makes up for the second being in smaller type */
 .ev .dot, .ev .nb { display: block; white-space: nowrap; }
 .ev .dot { font-weight: 600; }
-.ev .dot i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: var(--c); vertical-align: calc(.36em - 6px); vertical-align: calc(.5cap - 6px); }
+.ev .dot i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: var(--c); vertical-align: calc(.5ex - 6px); } /* on the small letters, which make up most of a name */
+.ev .mid .dot i { vertical-align: calc(.36em - 6px); vertical-align: calc(.5cap - 6px); }
 .ev .tx { flex: 1; min-width: 0; }
 .ev .tt { font-weight: 600; overflow-wrap: anywhere; }
 .ev .sb { color: var(--dim); font-size: 13.5px; overflow-wrap: anywhere; }
@@ -2176,7 +2177,7 @@ async function importArchive(man, found) {
 }
 
 /* =================== settings =================== */
-const VERSION = '22'; // filled in by build.py with the number in sw.js
+const VERSION = '23'; // filled in by build.py with the number in sw.js
 let setAnim = null;
 const trial = () => !!(window.claude && window.claude.use); // the page is open inside Claude, not at its own address
 function openSettings() {
