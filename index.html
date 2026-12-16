@@ -148,9 +148,6 @@ header.bar h1 { font-size: 18px; font-weight: 700; margin: 0 8px; flex: 1; min-w
 .ev .tx { flex: 1; min-width: 0; }
 .ev .tt { font-weight: 600; overflow-wrap: anywhere; }
 .ev .sb { color: var(--dim); font-size: 13.5px; overflow-wrap: anywhere; }
-.ev .ic { display: flex; gap: 6px; color: var(--dim); }
-.ev .ic svg { width: 16px; height: 16px; }
-.ev .nb { opacity: .6; } .ev .nb.on { color: var(--accent); opacity: 1; }
 .ev.past { opacity: .6; }
 .evs h2 { font-size: 14px; color: var(--dim); font-weight: 650; padding: 14px 10px 4px; margin-top: 0; margin-bottom: 0; }
 .now { display: flex; align-items: center; gap: 10px; color: var(--accent); font-size: 13px; font-weight: 650; padding: 12px 10px 4px; }
@@ -1699,15 +1696,14 @@ $('#monthTitle').addEventListener('click', async () => {
 /* =================== day and calendar lists =================== */
 function evRow(c, e, day, sub, from) {
   return el('button', { class: 'ev' + (from === 'list' && day < today() ? ' past' : ''), style: '--c:' + c.color, onclick: () => go({ view: 'event', cal: c.id, id: e.id, day, from }) },
-    el('span', { class: 'tx' }, el('span', { class: 'tt', style: 'display:block' }, titleOf(e)), el('span', { class: 'sb', style: 'display:block' }, sub)),
-    el('span', { class: 'ic' }, e.rrule ? icon('repeat') : null, e.notify ? el('span', { class: 'nb' + (c.muted ? '' : ' on'), title: c.muted ? 'Notifiche del calendario disattivate' : 'Notifica attiva' }, icon('bell')) : null));
+    el('span', { class: 'tx' }, el('span', { class: 'tt', style: 'display:block' }, titleOf(e)), sub ? el('span', { class: 'sb', style: 'display:block' }, sub) : null));
 }
 const openDay = d => { state.goal = null; go({ view: 'day', day: d }); };
 function renderDay() {
   const d = state.day, body = $('#dayBody'), top = body.scrollTop;
   $('#dayTitle').textContent = cap(longDate(d)) + (d === today() ? ' · oggi' : '');
   const evs = eventsBetween(d, d).get(d) || [];
-  body.replaceChildren(...(evs.length ? evs.map(({ c, e }) => evRow(c, e, d, `${e.time || 'Tutto il giorno'} · ${c.name}`, 'day')) : [el('div', { class: 'empty' }, 'Nessun evento in questo giorno')]));
+  body.replaceChildren(...(evs.length ? evs.map(({ c, e }) => evRow(c, e, d, e.time, 'day')) : [el('div', { class: 'empty' }, 'Nessun evento in questo giorno')]));
   body.scrollTop = top;
 }
 function renderList(toNow) {
@@ -1721,8 +1717,8 @@ function renderList(toNow) {
     if (!now && day >= t) { now = el('div', { class: 'now' }, 'Da oggi'); if (out.length) out.push(now); mo = ''; }
     const P = parts(day), k = `${MONTHS[P.m - 1]} ${P.y}`;
     if (k !== mo) { mo = k; out.push(el('h2', {}, cap(k))); }
-    const when = `${WDAYS[wdOf(day)].slice(0, 3)} ${P.d}${e.rrule ? ' ' + MONTHS[P.m - 1].slice(0, 3) : ''}${e.time ? ', ' + e.time : ''}`;
-    out.push(evRow(c, e, day, e.rrule ? `${ruleText(e)} · ${day >= t ? 'prossimo' : 'ultimo'}: ${when}` : cap(when), 'list'));
+    // just the name, the day and the hour, if it has one; a repeated event shows its next day
+    out.push(evRow(c, e, day, cap(longDate(day, false)) + (e.time ? ', ' + e.time : ''), 'list'));
   }
   if (!now) { now = el('div', { class: 'now' }, 'Nessun evento da oggi in poi'); out.push(now); }
   body.replaceChildren(...out);
