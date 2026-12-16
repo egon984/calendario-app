@@ -88,6 +88,7 @@ header.bar h1 { font-size: 18px; font-weight: 700; margin: 0 8px; flex: 1; min-w
 #calList { flex: 1; overflow-y: auto; padding: 8px 8px calc(var(--safe-bottom) + 24px); }
 .row { display: flex; align-items: center; width: 100%; border-radius: 10px; min-height: 50px; }
 .row.on { background: var(--sel); }
+.row.on[data-cal], .row.on[data-cal]:hover { background: color-mix(in srgb, var(--c) 18%, transparent); } /* the calendar's own colour */
 .row .name { flex: 1; min-width: 0; align-self: stretch; border: 0; background: none; text-align: left; padding: 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 12px; }
 .row .name span { overflow: hidden; text-overflow: ellipsis; }
 .row.on .name { font-weight: 650; }
@@ -2033,7 +2034,7 @@ async function importArchive(man, found) {
 }
 
 /* =================== settings =================== */
-const VERSION = '10'; // filled in by build.py with the number in sw.js
+const VERSION = '11'; // filled in by build.py with the number in sw.js
 let setAnim = null;
 const trial = () => !!(window.claude && window.claude.use); // the page is open inside Claude, not at its own address
 function openSettings() {
