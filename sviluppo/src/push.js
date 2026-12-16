@@ -92,16 +92,32 @@ async function enroll(me, s) {
   if (old) { const have = (await svc('GET', '/d/' + me.id, me.secret)).keys; if (have.length) await svc('POST', '/d/' + me.id, me.secret, { del: have }); push.sent.delete(me.id); }
   devs.set(d.id, d); writeFile(devPath(d.id), JSON.stringify(d, null, 1) + '\n');
 }
-async function checkOwn() { if (Notification.permission !== 'granted') return pushOff(); await enroll(own(), await subscription()); }
+const wasRemoved = id => { const r = files.get(devPath(id)); try { return !!(r && !r.deleted && JSON.parse(r.text).removed); } catch { return false; } };
+async function checkOwn() {
+  if (wasRemoved(own().id)) { LS.set('pushNo', true); const path = devPath(own().id); await pushOff(); removeFile(path); return; } // taken off the list from another device
+  if (Notification.permission !== 'granted') return pushOff();
+  await enroll(own(), await subscription());
+}
 const token = n => b64url(crypto.getRandomValues(new Uint8Array(n)));
 async function newIdentity() { // a fresh name for this device; the old one, if any, stops receiving
   const old = own(); if (old) { svc('DELETE', '/d/' + old.id, old.secret).catch(() => {}); if (devs.has(old.id)) removeFile(devPath(old.id)); push.sent.delete(old.id); }
   const me = { id: token(16), secret: token(32) }; LS.set('push', me);
   await enroll(me, await subscription());
 }
+// On by default: only an explicit choice (cal.pushNo) leaves them off. The permission, though, can only come from a tap,
+// so the first time the app asks; where it has been given already, they start by themselves.
+async function pushDefault() {
+  if (!canPush() || own() || LS.get('pushNo', false) || $('.scrim:not(.closing)')) return;
+  if (Notification.permission === 'granted') { try { await newIdentity(); feedAll(); } catch (e) { LS.del('push'); console.error('push', e); } return showPush(); }
+  if (Notification.permission !== 'default') return;
+  const v = await ask({ title: 'Attiva le notifiche', text: 'Così gli avvisi dei tuoi eventi arrivano su questo dispositivo anche con l’app chiusa. Ora verrà chiesto il permesso: scegli «Consenti».',
+    buttons: [{ label: 'Non su questo dispositivo', value: 'no' }, { label: 'Continua', value: 'ok', primary: true, check: () => { pushOn().then(showPush); return true; } }] }); // asked inside the tap, as the iPhone requires
+  if (v === 'no') LS.set('pushNo', true);
+}
 async function pushOn() {
   let p = 'denied'; try { p = await Notification.requestPermission(); } catch {}
   if (p !== 'granted') { toast('Il permesso per le notifiche è stato negato: puoi cambiarlo nelle impostazioni del telefono o del browser', true); return; }
+  LS.del('pushNo');
   try { await newIdentity(); toast('Notifiche attive su questo dispositivo'); feedAll(); }
   catch (e) { LS.del('push'); console.error(e); toast('Non riesco ad attivare le notifiche: ' + (e instanceof ApiError ? (e.status ? 'errore del servizio (' + e.message + ')' : 'servizio non raggiungibile') : (e && e.message) || e), true); }
 }
@@ -113,7 +129,8 @@ async function pushOff() {
 }
 async function forgetDevice(d) {
   if (!await ask({ title: `Togliere “${d.name}”?`, text: 'Non riceverà più le notifiche, finché non le riattivi da quel dispositivo.', buttons: [CANCEL, { label: 'Togli', value: 'ok', danger: true }] })) return;
-  svc('DELETE', '/d/' + d.id, d.secret).catch(() => {}); removeFile(devPath(d.id)); showPush();
+  svc('DELETE', '/d/' + d.id, d.secret).catch(() => {}); devs.delete(d.id); push.sent.delete(d.id);
+  writeFile(devPath(d.id), JSON.stringify({ id: d.id, removed: true }) + '\n'); showPush(); // a note for that device, which would otherwise sign up again
 }
 async function pushTest() {
   const me = own(), d = me && devs.get(me.id), n = new Date(), body = `Inviata alle ${p2(n.getHours())}:${p2(n.getMinutes())}`;
@@ -129,9 +146,10 @@ async function leaveGroup() {
 function pushGroup() {
   const g = el('div', { class: 'group', id: 'pushGroup' }, el('h3', {}, 'Notifiche')), hint = t => g.append(el('p', { class: 'hint' }, t)), on = !!own();
   if (!PUSH_URL || trial()) g.append(el('div', { class: 'warn' }, 'Versione di prova: le notifiche arrivano solo mentre l’app è aperta. Per riceverle anche con l’app chiusa manca ancora il collegamento a Cloudflare.'));
+  else if (canPush() && !on && Notification.permission === 'denied') hint('Le notifiche sono bloccate per questa app. Consentile dalle impostazioni del telefono o del browser, poi riapri l’app.');
   else if (!canPush()) hint(apple && !homeApp() ? 'Su iPhone e iPad le notifiche funzionano solo dall’app aggiunta alla schermata Home: tocca Condividi, poi «Aggiungi alla schermata Home», e attivale da lì.' : 'Questo browser non può ricevere notifiche con l’app chiusa.');
   else {
-    const sw = el('button', { type: 'button', class: 'switch', id: 'pushSw', role: 'checkbox', 'aria-checked': String(on), onclick: async () => { sw.disabled = true; if (own()) { await pushOff(); toast('Notifiche disattivate su questo dispositivo'); } else await pushOn(); showPush(); } }, el('span', {}, 'Ricevi le notifiche su questo dispositivo'), el('i'));
+    const sw = el('button', { type: 'button', class: 'switch', id: 'pushSw', role: 'checkbox', 'aria-checked': String(on), onclick: async () => { sw.disabled = true; if (own()) { LS.set('pushNo', true); await pushOff(); toast('Notifiche disattivate su questo dispositivo'); } else await pushOn(); showPush(); } }, el('span', {}, 'Ricevi le notifiche su questo dispositivo'), el('i'));
     g.append(sw); hint('Arrivano anche con l’app chiusa. Il contenuto è cifrato: il servizio che le invia vede solo l’orario.');
     if (push.err) g.append(el('div', { class: 'warn' }, push.err));
   }

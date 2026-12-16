@@ -14,7 +14,7 @@ class P(http.server.BaseHTTPRequestHandler):
         got.append((time.time(), name, dict(s.headers), b, code)); s.send_response(code); s.end_headers()
 threading.Thread(target=http.server.ThreadingHTTPServer(('localhost', 8921), P).serve_forever, daemon=True).start()
 subprocess.run(['rm', '-rf', ROOT + '/.wrangler', S_DIR + '/.wrangler']); env = {k: v for k, v in os.environ.items() if 'proxy' not in k.lower()}
-w = subprocess.Popen(['npx', 'wrangler', 'dev', '--config', '../wrangler.jsonc', '--persist-to', S_DIR + '/.wrangler/state', '--port', '8787', '--var', 'ORIGINS:http://localhost:8914', '--var', f'TEST_PUSH:{PUSH}', '--var', 'MAX_DEVICES:6'], cwd=S_DIR, env=env | {'CI': '1', 'WRANGLER_SEND_METRICS': 'false'}, stdout=open('/tmp/wr.log', 'w'), stderr=subprocess.STDOUT, start_new_session=True)
+w = subprocess.Popen(['npx', 'wrangler', 'dev', '--config', '../wrangler.jsonc', '--persist-to', S_DIR + '/.wrangler/state', '--port', '8787', '--var', 'ORIGINS:http://localhost:8914', '--var', f'TEST_PUSH:{PUSH}', '--var', 'MAX_DEVICES:20'], cwd=S_DIR, env=env | {'CI': '1', 'WRANGLER_SEND_METRICS': 'false'}, stdout=open('/tmp/wr.log', 'w'), stderr=subprocess.STDOUT, start_new_session=True)
 import urllib.request
 def req(m, p, secret=None, body=None, origin='http://localhost:8914'):
     r = urllib.request.Request(API + p, method=m, data=json.dumps(body).encode() if body is not None else None, headers={'Origin': origin, **({'Authorization': 'Bearer ' + secret} if secret else {})})
@@ -37,13 +37,14 @@ try:
     answer['raw'] = [410]; req('POST', f'/d/{D1}', K1, {'add': [['z' * 12, now, 'AAAA']]}); time.sleep(2); ok(req('GET', f'/d/{D1}', K1)[0] == 404, 'dispositivo sparito: cancellato')
     # l'app
     g = GH()
-    def device(b, name, home=False):
+    def device(b, name, perm='granted', no=True):
         pk = ec.generate_private_key(ec.SECP256R1()); auth = os.urandom(16); pub = pk.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
         c = b.new_context(locale='it-IT', timezone_id='Europe/Rome', viewport={'width': 1200, 'height': 900}); c.grant_permissions(['notifications'], origin=URL[:-1]); c.route('https://api.github.com/**', g.route)
         c.add_init_script("""(()=>{let s=null;const ub=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0)).buffer;
-          Object.defineProperty(Notification,'permission',{get:()=>'granted'});Notification.requestPermission=async()=>'granted';
-          PushManager.prototype.getSubscription=async()=>s;PushManager.prototype.subscribe=async o=>{window.subs=(window.subs||0)+1;return s={options:{applicationServerKey:o.applicationServerKey.buffer},unsubscribe:async()=>{s=null;return true},toJSON:()=>({endpoint:'%s%s',keys:{p256dh:'%s',auth:'%s'}})}}})()""" % (PUSH, name, eb(pub), eb(auth)))
-        p = c.new_page(); p.errs = []; p.on('pageerror', lambda e: p.errs.append(str(e))); p.goto(URL); p.wait_for_timeout(900); p.pk, p.auth, p.name = pk, auth, name; return p
+          Object.defineProperty(Notification,'permission',{get:()=>window.perm});window.perm=localStorage.getItem('perm')||'%s';Notification.requestPermission=async()=>{localStorage.setItem('perm','granted');return window.perm='granted'};
+          PushManager.prototype.getSubscription=async()=>s;PushManager.prototype.subscribe=async o=>{window.subs=(window.subs||0)+1;return s={options:{applicationServerKey:o.applicationServerKey.buffer},unsubscribe:async()=>{s=null;return true},toJSON:()=>({endpoint:'%s%s',keys:{p256dh:'%s',auth:'%s'}})}}})()""" % (perm, PUSH, name, eb(pub), eb(auth)))
+        if no: c.add_init_script("if(!localStorage.getItem('visto')){localStorage.setItem('visto','1');localStorage.setItem('cal.pushNo','true')}")
+        p = c.new_page(); p.errs = []; p.on('pageerror', lambda e: p.errs.append(str(e)) if "'localStorage' property" not in str(e) else None); p.goto(URL); p.wait_for_timeout(900); p.pk, p.auth, p.name = pk, auth, name; return p
     def msgs(p): return [(t, json.loads(http_ece.decrypt(b, private_key=p.pk, auth_secret=p.auth, version='aes128gcm').rstrip(b'\0')), h) for t, n, h, b, c in got if n == p.name]
     def link(p): p.evaluate('openSettings()'); p.wait_for_timeout(400); p.click('summary >> nth=0'); p.fill('#repoIn', 'u/cal'); p.fill('#tokIn', 't'); p.click('#ghBtn'); p.wait_for_timeout(1200)
     put = lambda p, **e: p.evaluate("e=>putEvents(calendars()[0],[cleanEvent(e)])", e)
@@ -86,6 +87,14 @@ try:
         cdp.send('ServiceWorker.deliverPushMessage', {'origin': URL[:-1], 'registrationId': regs[0]['registrationId'], 'data': json.dumps({'t': 'Ciao', 'b': 'Oggi', 'g': 'x', 'd': {'view': 'event', 'cal': 'personale', 'id': 'e3', 'day': 20820}})}); T.wait_for_timeout(800)
         nn = T.evaluate("navigator.serviceWorker.ready.then(r=>r.getNotifications()).then(l=>l.map(n=>[n.title,n.body,n.data.id]))"); ok(nn == [['Ciao', 'Oggi', 'e3']], 'mostrata ' + str(nn))
         T.goto('about:blank'); T.goto(URL + '#apri=' + __import__('urllib.parse', fromlist=['quote']).quote(json.dumps({'view': 'event', 'cal': 'personale', 'id': 'e3', 'day': 20820, 'from': 'day'}))); T.wait_for_timeout(1200); ok(T.evaluate('state.view') == 'event' and T.input_value('#evTitle') == 'Tante' and '#apri' not in T.url, 'aperta dall’avviso')
+        # attive di default
+        N = device(b, 'nuovo', 'default', False); N.wait_for_timeout(900); ok('Attiva le notifiche' in N.inner_text('.dialog') and not N.evaluate('own()'), 'alla prima apertura chiede'); N.screenshot(path='/tmp/chiede.png'); N.click('text=Continua'); N.wait_for_timeout(1500); ok(N.evaluate('devs.size') == 1 and N.evaluate('!!own()'), 'attive con un tocco')
+        N.evaluate('openSettings()'); N.wait_for_timeout(400); ok(N.get_attribute('#pushSw', 'aria-checked') == 'true', 'interruttore acceso'); N.click('#pushSw'); N.wait_for_timeout(900); N.reload(); N.wait_for_timeout(2200); ok(not N.evaluate('own()') and N.locator('.dialog').count() == 0, 'spente a mano: restano spente')
+        G = device(b, 'gia', 'granted', False); G.wait_for_timeout(1500); ok(G.evaluate('!!own()') and G.locator('.dialog').count() == 0, 'permesso già dato: partono da sole')
+        X = device(b, 'rifiuta', 'default', False); X.wait_for_timeout(900); X.click('text=Non su questo dispositivo'); X.wait_for_timeout(300); X.reload(); X.wait_for_timeout(2200); ok(not X.evaluate('own()') and X.locator('.dialog').count() == 0, 'non insiste')
+        # tolto da un altro dispositivo: non si riiscrive da solo
+        link(G); Y(G); link(N); Y(N, 1500); ok(N.evaluate('devs.size') == 1, 'visto dagli altri'); N.evaluate("void forgetDevice([...devs.values()][0])"); N.wait_for_timeout(300); N.click('.dialog .danger'); N.wait_for_timeout(600); Y(N, 1500); Y(G, 1500); G.evaluate('feedAll()'); G.wait_for_timeout(900); G.reload(); G.wait_for_timeout(2500); ok(not G.evaluate('own()') and G.evaluate('devs.size') == 0, 'tolto davvero'); Y(G, 1500); ok(not [k for k in g.files if k.startswith('dispositivi/')], 'nessun residuo ' + str(list(g.files)))
+        ok(not N.errs and not G.errs and not X.errs, 'errori ' + str(N.errs + G.errs + X.errs))
         ok(not T.errs and not C.errs, 'errori ' + str(T.errs + C.errs)); b.close()
 finally: os.killpg(w.pid, signal.SIGTERM)
 print(tot[0] - len(bad), 'su', tot[0], 'OK')

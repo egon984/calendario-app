@@ -845,6 +845,7 @@ async function start() {
   if (locked()) unlock(true);
   if (synced()) syncNow().then(find); else { scheduleMirror(1500); schedulePush(1000); }
   setInterval(() => schedulePush(0), 6 * 36e5);
+  setTimeout(pushDefault, 900);
 }
 if ('serviceWorker' in navigator && !window.claude && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(r => { swReg = r; }).catch(() => {});

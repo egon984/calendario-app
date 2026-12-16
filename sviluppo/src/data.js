@@ -114,7 +114,7 @@ function savePrefs(change) { Object.assign(prefs, change, { updated: Date.now() 
 function load(path, text) { // a file that arrived → what the app shows
   try {
     if (path === SETTINGS) { const d = JSON.parse(text); prefs.accent = isHex(d.accent) ? d.accent : null; prefs.colors = (Array.isArray(d.colors) ? d.colors : []).filter(isHex).slice(-20); prefs.updated = Number(d.updated) || 0; applyAccent(); }
-    else if (DEV.test(path)) { const d = JSON.parse(text); if (d.id === path.match(DEV)[1] && d.secret && d.endpoint && d.p256dh && d.auth) devs.set(d.id, { ...d, name: String(d.name || 'Dispositivo') }); }
+    else if (DEV.test(path)) { const d = JSON.parse(text); if (d.removed) devs.delete(path.match(DEV)[1]); else if (d.id === path.match(DEV)[1] && d.secret && d.endpoint && d.p256dh && d.auth) devs.set(d.id, { ...d, name: String(d.name || 'Dispositivo') }); }
     else cals.set(path.slice(10, -5), parseCal(text, path));
   } catch (e) { console.error(path, e); }
 }

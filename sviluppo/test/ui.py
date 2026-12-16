@@ -35,6 +35,7 @@ def page(b, phone=False, dark=False, gh=None, now='2026-12-16T10:00:00'):
     if now: p.clock.install(time=now);
     if gh: c.route('https://api.github.com/**', gh.route)
     c.route('https://*.workers.dev/**', lambda r: r.abort())
+    c.add_init_script("localStorage.setItem('cal.pushNo','true')")
     p.goto(URL); p.wait_for_selector('.month .cell'); wait(p, 400); return p
 def wait(p, ms):
     p.clock.run_for(ms); p.wait_for_timeout(min(ms, 650))
@@ -114,7 +115,7 @@ with sync_playwright() as pw:
     p.click('#setBtn'); wait(p, 300); p.screenshot(path=SHOT + '/d-imp.png')
     with p.expect_download() as d: p.click('#expAll')
     arch = '/tmp/arch.zip'; d.value.save_as(arch); z = zipfile.ZipFile(arch); ok(z.testzip() is None and sorted(z.namelist()) == ['Lavoro.ics', 'Personale.ics', 'calendario.json'], 'archivio ' + str(z.namelist())); ok('token' not in z.read('calendario.json').decode(), 'niente credenziali')
-    ok(p.locator('#pushSw').count() == 1 and p.locator('#testBell').count() == 0, 'la prova compare solo dopo averle attivate'); p.evaluate('pushTest()'); wait(p, 200); ok(p.locator('.banner').count() == 1, 'notifica di prova'); p.click('.banner [aria-label=Chiudi]'); p.click('#setBack'); wait(p, 300)
+    ok(p.locator('#testBell').count() == 0, 'la prova compare solo dopo averle attivate'); p.evaluate('pushTest()'); wait(p, 200); ok(p.locator('.banner').count() == 1, 'notifica di prova'); p.click('.banner [aria-label=Chiudi]'); p.click('#setBack'); wait(p, 300)
     strip = lambda L: sorted(json.dumps({k: v for k, v in x.items() if k != 'u'}, sort_keys=True) for x in L)
     q = page(b); q.set_input_files('#fileIn', arch); wait(q, 300); q.click('text=Unisci'); wait(q, 400); ok(strip(ev(q)) == strip(ev(p)), 'ripristino identico'); ok(q.locator('.row[data-cal]').count() == 2, 'calendari ripristinati')
     # import: new calendar, again = no doubles
