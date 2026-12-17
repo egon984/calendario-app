@@ -925,6 +925,8 @@ addEventListener('keydown', e => {
 });
 WIDE.addEventListener('change', () => { calSig = ''; if (wide() && state.view === 'cals') go({ view: 'month' }, true); else refresh(); });
 addEventListener('beforeunload', e => { if (draftChanged()) e.preventDefault(); });
+// the iPhone ignores the page's request not to be zoomed, but lets the gesture itself be refused
+for (const g of ['gesturestart', 'gesturechange']) document.addEventListener(g, e => e.preventDefault(), { passive: false });
 async function start() {
   const T = parts(today()); state.y = T.y; state.m = T.m; state.sel = today();
   const okDb = await store.open();

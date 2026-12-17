@@ -2,7 +2,7 @@
 <html lang="it">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#222226" media="(prefers-color-scheme: dark)">
@@ -38,6 +38,7 @@
 :root[data-theme=light] { color-scheme: light; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; }
+@media (pointer: coarse) { html, body, #app, #settingsPane { touch-action: pan-x pan-y; } } /* scrolling only: no pinch, no double tap */
 body {
   font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Cantarell", "Inter", "Segoe UI", system-ui, sans-serif;
   background: var(--bg); color: var(--fg); overflow: hidden; -webkit-text-size-adjust: 100%;
@@ -2232,7 +2233,7 @@ async function importArchive(man, found) {
 }
 
 /* =================== settings =================== */
-const VERSION = '28'; // filled in by build.py with the number in sw.js
+const VERSION = '29'; // filled in by build.py with the number in sw.js
 let setAnim = null;
 const trial = () => !!(window.claude && window.claude.use); // the page is open inside Claude, not at its own address
 function openSettings() {
@@ -2408,6 +2409,8 @@ addEventListener('keydown', e => {
 });
 WIDE.addEventListener('change', () => { calSig = ''; if (wide() && state.view === 'cals') go({ view: 'month' }, true); else refresh(); });
 addEventListener('beforeunload', e => { if (draftChanged()) e.preventDefault(); });
+// the iPhone ignores the page's request not to be zoomed, but lets the gesture itself be refused
+for (const g of ['gesturestart', 'gesturechange']) document.addEventListener(g, e => e.preventDefault(), { passive: false });
 async function start() {
   const T = parts(today()); state.y = T.y; state.m = T.m; state.sel = today();
   const okDb = await store.open();
