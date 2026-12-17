@@ -24,7 +24,7 @@ function colorPicker(cur, pickFn, withDefault = false) {
 /* =================== dialogs and menus =================== */
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const WIDE = matchMedia('(min-width: 860px) and (min-height: 521px), (min-width: 860px) and (pointer: fine)'), wide = () => WIDE.matches;
-const closeScrim = s => { if (reduced() || s.classList.contains('closing')) return s.remove(); s.classList.add('closing'); setTimeout(() => s.remove(), wide() ? 140 : 150); };
+const closeScrim = s => { if (reduced() || s.classList.contains('closing')) return s.remove(); s.classList.add('closing'); setTimeout(() => s.remove(), wide() ? 140 : 130); };
 const locked = () => document.documentElement.classList.contains('locked');
 function ask({ title, text, body, buttons, stack = false, focus = true, overlock = false }) {
   return new Promise(resolve => {
@@ -72,7 +72,7 @@ function slide(out, into, axis, dir, clean = null) {
   if (slideDone) slideDone();
   const top = dir > 0 || axis === 'Y' ? into : out;
   out.classList.add('leaving'); top.classList.add('over');
-  const o = { duration: wide() ? 290 : 470, easing: EASE, fill: 'both' }, full = `translate${axis}(100%)`, back = axis === 'X' ? 'translateX(-28%)' : 'translateY(-100%)', dark = axis === 'X' ? 'brightness(.92)' : 'none';
+  const o = { duration: wide() ? 290 : 410, easing: EASE, fill: 'both' }, full = `translate${axis}(100%)`, back = axis === 'X' ? 'translateX(-28%)' : 'translateY(-100%)', dark = axis === 'X' ? 'brightness(.92)' : 'none';
   const a = out.animate([{ transform: 'none', filter: 'none' }, { transform: dir > 0 ? back : full, filter: dir > 0 ? dark : 'none' }], o);
   const b = into.animate([{ transform: dir > 0 ? full : back, filter: dir > 0 ? 'none' : dark }, { transform: 'none', filter: 'none' }], o);
   const done = slideDone = () => { if (slideDone !== done) return; slideDone = null; a.cancel(); b.cancel(); out.classList.remove('leaving'); top.classList.remove('over'); if (clean) clean(); };
@@ -261,7 +261,7 @@ function toMonth(y, m, x = 0, next = null) {
   const neu = next || buildMonth(y, m); if (next) markSel(next); renderAgenda();
   if (!motion || reduced() || !old || !box.clientWidth) { box.replaceChildren(neu); return; }
   if (!next) box.append(neu);
-  const w = box.clientWidth, o = { duration: Math.max(160, (wide() ? 290 : 470) * (1 - Math.abs(x) / w * .6)), easing: EASE, fill: 'both' };
+  const w = box.clientWidth, o = { duration: Math.max(160, (wide() ? 290 : 410) * (1 - Math.abs(x) / w * .6)), easing: EASE, fill: 'both' };
   const a = old.animate([{ transform: `translateX(${x}px)` }, { transform: `translateX(${-dir * w}px)` }], o);
   const b = neu.animate([{ transform: `translateX(${x + dir * w}px)` }, { transform: 'none' }], o);
   const done = monthAnim = () => { if (monthAnim !== done) return; monthAnim = null; a.cancel(); b.cancel(); neu.style.transform = ''; box.replaceChildren(neu); if (resized) { resized = false; renderMonth(); } };
@@ -755,12 +755,12 @@ const trial = () => !!(window.claude && window.claude.use); // the page is open 
 function openSettings() {
   const p = $('#settingsPane'); if (setAnim) { const a = setAnim; setAnim = null; a.cancel(); p.classList.remove('closing-pane'); }
   const was = p.classList.contains('hidden'); p.classList.remove('hidden'); prepPkce(); renderSettings();
-  if (was && motion && !reduced()) p.animate(wide() ? [{ opacity: 0, transform: 'scale(.98)' }, { opacity: 1, transform: 'none' }] : [{ transform: 'translateX(100%)' }, { transform: 'none' }], { duration: wide() ? 160 : 470, easing: EASE });
+  if (was && motion && !reduced()) p.animate(wide() ? [{ opacity: 0, transform: 'scale(.98)' }, { opacity: 1, transform: 'none' }] : [{ transform: 'translateX(100%)' }, { transform: 'none' }], { duration: wide() ? 160 : 410, easing: EASE });
 }
 function hideSettings() {
   const p = $('#settingsPane'); if (p.classList.contains('hidden') || setAnim) return; refresh();
   if (reduced()) { p.classList.add('hidden'); return; }
-  const a = setAnim = p.animate(wide() ? [{ opacity: 1 }, { opacity: 0, transform: 'scale(.98)' }] : [{ transform: 'none' }, { transform: 'translateX(100%)' }], { duration: wide() ? 120 : 380, easing: 'cubic-bezier(.4,0,.6,1)' });
+  const a = setAnim = p.animate(wide() ? [{ opacity: 1 }, { opacity: 0, transform: 'scale(.98)' }] : [{ transform: 'none' }, { transform: 'translateX(100%)' }], { duration: wide() ? 120 : 330, easing: 'cubic-bezier(.4,0,.6,1)' });
   p.classList.add('closing-pane');
   a.onfinish = () => { if (setAnim !== a) return; setAnim = null; p.classList.remove('closing-pane'); p.classList.add('hidden'); };
 }

@@ -306,7 +306,7 @@ details li { margin: 4px 0; }
 .scrim.closing { opacity: 0; transition: opacity .13s ease-in; pointer-events: none; }
 .scrim.closing > * { transform: scale(.97); transition: transform .13s ease-in; }
 @media (min-width: 860px) and (min-height: 521px), (min-width: 860px) and (pointer: fine) { .menu { min-width: 200px; padding: 5px; border-radius: 10px; } .menu button { font-size: 14px; padding: 7px 12px; border-radius: 6px; } }
-@media (max-width: 859px), (max-height: 520px) and (pointer: coarse) { .menu { animation-duration: .24s; } .scrim { animation-duration: .27s; } .dialog { animation-duration: .32s; } .scrim.closing, .scrim.closing > * { transition-duration: .14s; } }
+@media (max-width: 859px), (max-height: 520px) and (pointer: coarse) { .menu { animation-duration: .21s; } .scrim { animation-duration: .235s; } .dialog { animation-duration: .28s; } .scrim.closing, .scrim.closing > * { transition-duration: .12s; } }
 #lockScreen { display: none; position: fixed; inset: 0; z-index: 95; background: var(--bg); align-items: center; justify-content: center; padding: 24px; }
 html.locked #lockScreen { display: flex; }
 html.locked body > *:not(#lockScreen):not(#toasts):not(.overlock) { visibility: hidden; }
