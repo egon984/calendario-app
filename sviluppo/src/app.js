@@ -931,6 +931,7 @@ async function start() {
   const T = parts(today()); state.y = T.y; state.m = T.m; state.sel = today();
   const okDb = await store.open();
   for (const r of (await store.all().catch(() => null)) || []) { files.set(r.path, r); if (!r.deleted) load(r.path, r.text); }
+  occCache.clear(); rev++; fireCache = null; calSig = ''; // the month may have been drawn already, empty, while the data were loading
   if (!okDb) toast('Questo browser non permette di salvare i dati: quello che scrivi andrà perso alla chiusura', true);
   else if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   // the copy on this device has vanished (browser data cleared): an empty app must not overwrite the backup

@@ -212,5 +212,13 @@ with sync_playwright() as pw:
     p.set_viewport_size({'width': 390, 'height': 780}); wait(p, 400); p.tap('#toCals'); wait(p, 800); ok(p.evaluate('state.view') == 'cals', 'calendari'); p.screenshot(path=SHOT + '/t-cal.png')
     p.tap('.row:has-text("Personale") .name'); wait(p, 800); p.screenshot(path=SHOT + '/t-elenco.png'); p.tap('#listPane [data-back]'); wait(p, 800); ok(p.evaluate('state.view') == 'cals', 'elenco → calendari'); p.tap('#goMonth'); wait(p, 800); ok(p.evaluate('state.view') == 'month', 'vista mese')
     ok(not p.errs, 'errori telefono ' + str(p.errs)); p.context.close()
+    # a slow start: the month is first drawn before the data are there, and must fill up when they arrive
+    for ph in (True, False):
+        p = page(b, phone=ph, now=None); p.evaluate("putEvents(calendars()[0],[cleanEvent({id:'lento',title:'Lento',date:iso(today()),time:'10:00'})])"); p.wait_for_timeout(400)
+        p.context.add_init_script("{const o=IDBFactory.prototype.open;IDBFactory.prototype.open=function(...a){const r=o.apply(this,a),s=Object.getOwnPropertyDescriptor(IDBRequest.prototype,'onsuccess')||Object.getOwnPropertyDescriptor(IDBOpenDBRequest.prototype,'onsuccess');Object.defineProperty(r,'onsuccess',{set(f){s.set.call(r,e=>setTimeout(()=>f(e),window.lento||0))}});return r}}")
+        for wait_ in (0, 400):
+            p.add_init_script("window.lento=%d" % wait_)
+            p.reload(); p.wait_for_timeout(1300); ok(len(dots(p)) >= 1 and 'Lento' in p.inner_text('#agendaBody'), f'mese corrente dopo un avvio lento di {wait_} ms, telefono={ph}: {dots(p)}')
+        p.context.close()
     p = page(b, dark=True); p.set_input_files('#fileIn', arch); wait(p, 300); p.click('text=Unisci'); wait(p, 3000); p.screenshot(path=SHOT + '/d-scuro.png'); b.close()
 print(n - len(bad), 'su', n, 'OK')
