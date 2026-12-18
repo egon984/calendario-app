@@ -168,8 +168,8 @@ function renderCals() {
   if (sig === calSig) return; calSig = sig;
   const box = $('#calList'), top = box.scrollTop; box.textContent = '';
   const main = wide() ? ['month', 'event'].includes(state.view) && !fromList() : false;
-  box.append(el('div', { class: 'row plain' + (main ? ' on' : '') }, el('button', { class: 'name', id: 'goMonth', onclick: () => go({ view: 'month' }) }, icon('month'), el('span', {}, 'Vista mese'))),
-    el('div', { class: 'row plain' + (wide() && listCal === ALL && (state.view === 'list' || fromList()) ? ' on' : '') }, el('button', { class: 'name', id: 'goAll', onclick: () => go({ view: 'list', cal: ALL }) }, icon('list'), el('span', {}, 'Vista eventi'))), el('div', { class: 'sep' }));
+  box.append(el('div', { class: 'row plain' + (main ? ' on' : '') }, el('button', { class: 'name', id: 'goMonth', onclick: () => go({ view: 'month' }) }, icon('month'), el('span', {}, 'Mese'))),
+    el('div', { class: 'row plain' + (wide() && listCal === ALL && (state.view === 'list' || fromList()) ? ' on' : '') }, el('button', { class: 'name', id: 'goAll', onclick: () => go({ view: 'list', cal: ALL }) }, icon('list'), el('span', {}, 'Eventi'))), el('div', { class: 'sep' }));
   for (const c of calendars()) {
     const row = el('div', { class: 'row' + (c.hidden ? ' off' : '') + (wide() && c.id === listCal && (state.view === 'list' || fromList()) ? ' on' : ''), style: tint(c.color), 'data-cal': c.id },
       el('button', { class: 'tick', role: 'checkbox', 'aria-checked': String(!c.hidden), 'aria-label': `Mostra ${c.name}`, title: c.hidden ? 'Mostra' : 'Nascondi', onclick: () => toggleHidden(c.id) }, el('span', { class: 'box' }, icon('check'))),
