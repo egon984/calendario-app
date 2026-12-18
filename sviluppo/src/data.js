@@ -207,7 +207,7 @@ function errText(e, onDbx = isDbx()) {
   if (e.status === 404) return 'Repository non trovato: controlla il nome e i permessi del token';
   return who + ': ' + e.message;
 }
-const net = { online: true, running: false, again: false, lastErr: null, loaded: false }; // loaded: the main service has answered in full at least once
+const net = { online: true, running: false, again: false, lastErr: null, loaded: false, stale: false }; // loaded: the main service has answered in full at least once; stale: back from the background, not synced since
 let syncTimer = null;
 const pending = () => [...files.values()].filter(r => r.dirty).length;
 function scheduleSync(ms) { clearTimeout(syncTimer); if (synced()) syncTimer = setTimeout(syncNow, ms); else scheduleMirror(Math.max(ms, 3000)); }
@@ -218,7 +218,7 @@ async function syncNow() {
   net.running = true; showNet();
   try {
     let k = 0; do { net.again = false; await syncOnce(); } while (net.again && ++k < 4);
-    net.online = true; net.lastErr = null; if (!net.loaded) schedulePush(300); net.loaded = true; scheduleMirror(800);
+    net.online = true; net.lastErr = null; if (!net.loaded || push.later) schedulePush(300); net.loaded = true; net.stale = false; push.later = false; scheduleMirror(800);
   } catch (e) {
     net.online = !(e instanceof ApiError && e.status === 0);
     if (net.online) { const m = errText(e); if (m !== net.lastErr) { net.lastErr = m; console.error(e); toast(m, true); } }

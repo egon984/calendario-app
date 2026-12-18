@@ -4,7 +4,7 @@
 const HORIZON = 365, MAX_JOBS = 400;
 const own = () => LS.get('push', null); // this device: { id, secret }
 const canPush = () => !!(PUSH_URL && !trial() && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window);
-const push = { running: false, again: false, timer: null, err: null, sent: new Map() };
+const push = { running: false, again: false, timer: null, err: null, sent: new Map(), later: false };
 async function svc(method, path, secret, body) {
   let r; try { r = await fetch(PUSH_URL + path, { method, cache: 'no-store', headers: { ...(secret ? { Authorization: 'Bearer ' + secret } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined }); } catch { throw new ApiError(0, ''); }
   const d = await r.json().catch(() => ({}));
@@ -64,7 +64,10 @@ function schedulePush(ms = 1500, mine = true) {
 }
 async function feedAll() {
   clearTimeout(push.timer); push.timer = null;
-  if (!PUSH_URL || trial() || (synced() && !net.loaded)) return; // after a sync, so as not to send an old picture
+  if (!PUSH_URL || trial()) return;
+  // only after a sync, so as not to send an old picture: it would take away what another device has just sent, from every device.
+  // Back from the background (a phone, hours later) the data are old until the sync is over: what is asked meanwhile waits for it
+  if (synced() && (!net.loaded || net.stale)) { if (net.loaded) push.later = true; return; }
   if (push.running) { push.again = true; return; }
   push.running = true;
   try {

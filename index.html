@@ -1184,7 +1184,7 @@ function errText(e, onDbx = isDbx()) {
   if (e.status === 404) return 'Repository non trovato: controlla il nome e i permessi del token';
   return who + ': ' + e.message;
 }
-const net = { online: true, running: false, again: false, lastErr: null, loaded: false }; // loaded: the main service has answered in full at least once
+const net = { online: true, running: false, again: false, lastErr: null, loaded: false, stale: false }; // loaded: the main service has answered in full at least once; stale: back from the background, not synced since
 let syncTimer = null;
 const pending = () => [...files.values()].filter(r => r.dirty).length;
 function scheduleSync(ms) { clearTimeout(syncTimer); if (synced()) syncTimer = setTimeout(syncNow, ms); else scheduleMirror(Math.max(ms, 3000)); }
@@ -1195,7 +1195,7 @@ async function syncNow() {
   net.running = true; showNet();
   try {
     let k = 0; do { net.again = false; await syncOnce(); } while (net.again && ++k < 4);
-    net.online = true; net.lastErr = null; if (!net.loaded) schedulePush(300); net.loaded = true; scheduleMirror(800);
+    net.online = true; net.lastErr = null; if (!net.loaded || push.later) schedulePush(300); net.loaded = true; net.stale = false; push.later = false; scheduleMirror(800);
   } catch (e) {
     net.online = !(e instanceof ApiError && e.status === 0);
     if (net.online) { const m = errText(e); if (m !== net.lastErr) { net.lastErr = m; console.error(e); toast(m, true); } }
@@ -1317,7 +1317,7 @@ if (tabs) tabs.onmessage = async e => {
 const HORIZON = 365, MAX_JOBS = 400;
 const own = () => LS.get('push', null); // this device: { id, secret }
 const canPush = () => !!(PUSH_URL && !trial() && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window);
-const push = { running: false, again: false, timer: null, err: null, sent: new Map() };
+const push = { running: false, again: false, timer: null, err: null, sent: new Map(), later: false };
 async function svc(method, path, secret, body) {
   let r; try { r = await fetch(PUSH_URL + path, { method, cache: 'no-store', headers: { ...(secret ? { Authorization: 'Bearer ' + secret } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined }); } catch { throw new ApiError(0, ''); }
   const d = await r.json().catch(() => ({}));
@@ -1377,7 +1377,10 @@ function schedulePush(ms = 1500, mine = true) {
 }
 async function feedAll() {
   clearTimeout(push.timer); push.timer = null;
-  if (!PUSH_URL || trial() || (synced() && !net.loaded)) return; // after a sync, so as not to send an old picture
+  if (!PUSH_URL || trial()) return;
+  // only after a sync, so as not to send an old picture: it would take away what another device has just sent, from every device.
+  // Back from the background (a phone, hours later) the data are old until the sync is over: what is asked meanwhile waits for it
+  if (synced() && (!net.loaded || net.stale)) { if (net.loaded) push.later = true; return; }
   if (push.running) { push.again = true; return; }
   push.running = true;
   try {
@@ -2139,7 +2142,7 @@ function system(title, o) {
   if (swReg) swReg.showNotification(title, o).catch(() => {}); else try { new Notification(title, o); } catch {}
 }
 setInterval(tick, 5000);
-document.addEventListener('visibilitychange', () => { if (document.hidden) { lockNow(); if (push.timer && push.mine) feedAll(); if (synced() && pending()) syncNow(); return; } if (locked()) unlock(true); tick(); if (synced()) syncNow(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { lockNow(); if (push.timer && push.mine) feedAll(); if (synced() && pending()) syncNow(); return; } if (locked()) unlock(true); if (synced()) { net.stale = true; syncNow(); } tick(); });
 addEventListener('online', () => syncNow());
 function syncHint() { if (synced()) scheduleSync(800); }
 
@@ -2233,7 +2236,7 @@ async function importArchive(man, found) {
 }
 
 /* =================== settings =================== */
-const VERSION = '30'; // filled in by build.py with the number in sw.js
+const VERSION = '31'; // filled in by build.py with the number in sw.js
 let setAnim = null;
 const trial = () => !!(window.claude && window.claude.use); // the page is open inside Claude, not at its own address
 function openSettings() {

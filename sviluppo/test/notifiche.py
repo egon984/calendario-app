@@ -112,6 +112,13 @@ try:
         Q.goto(URL); Q.wait_for_timeout(2500); ok(any(k.startswith('sw-') for k in qk(Q)), 'inviato anche all’altro'); Q.evaluate("rev++;push.sent.clear();feedAll()"); Q.wait_for_timeout(1500); ok(any(k.startswith('sw-') for k in qk(Q)), 'l’altro, che non lo sa ancora, non lo cancella')
         P.goto(URL); P.wait_for_timeout(3500); kk = qk(P); ok(len(kk) == 1 and not kk[0].startswith('sw-') and P.evaluate("Math.round((liveSnoozes()[0].ts-Date.now())/6e4)") in (59, 60), 'riaprendo l’app lo riconosce ' + str(kk)); Y(Q, 2500); ok(len(qk(Q)) == 1 and Q.evaluate('liveSnoozes().length') == 1, 'e lo sa anche l’altro')
         P.evaluate("dropEvent(calendars()[0],'s|1')"); P.wait_for_timeout(3500); ok(qk(P) == [] and qk(Q) == [], 'evento eliminato: rinvio annullato ' + str((qk(P), qk(Q))))
+        # a device coming back to the foreground with old data must not wipe out what another one has just sent
+        put(P, id='r|1', title='Ripresa', date=P.evaluate('iso(today()+1)'), time='09:00', notify='09:00'); Y(P, 2500); ok(len(qk(P)) == 1 and len(qk(Q)) == 1, 'preparata per entrambi')
+        for _ in range(30):
+            if any('Ripresa' in str(v) for v in g.files.values()): break
+            P.wait_for_timeout(200)
+        Q.evaluate("{const o=syncOnce;syncOnce=async()=>{await new Promise(r=>setTimeout(r,3000));return o()}}"); Q.evaluate("(async()=>{push.sent.clear(); document.dispatchEvent(new Event('visibilitychange')); await feedAll()})()"); Q.wait_for_timeout(5000)
+        ok(len(qk(P)) == 1 and len(qk(Q)) == 1, 'tornando in primo piano non la cancella ' + str((qk(P), qk(Q))))
         P.evaluate('openSettings()'); P.wait_for_timeout(400)
         with P.expect_download() as d: P.click('#expAll')
         ok(b'rinvii' not in open(d.value.path(), 'rb').read(), 'fuori dall’archivio'); ok(not P.errs and not Q.errs, 'errori ' + str(P.errs + Q.errs)); P.context.close(); Q.context.close(); g.files.clear()

@@ -655,7 +655,7 @@ function system(title, o) {
   if (swReg) swReg.showNotification(title, o).catch(() => {}); else try { new Notification(title, o); } catch {}
 }
 setInterval(tick, 5000);
-document.addEventListener('visibilitychange', () => { if (document.hidden) { lockNow(); if (push.timer && push.mine) feedAll(); if (synced() && pending()) syncNow(); return; } if (locked()) unlock(true); tick(); if (synced()) syncNow(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { lockNow(); if (push.timer && push.mine) feedAll(); if (synced() && pending()) syncNow(); return; } if (locked()) unlock(true); if (synced()) { net.stale = true; syncNow(); } tick(); });
 addEventListener('online', () => syncNow());
 function syncHint() { if (synced()) scheduleSync(800); }
 
