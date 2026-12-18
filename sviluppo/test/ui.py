@@ -144,6 +144,23 @@ with sync_playwright() as pw:
     # the event opened stays lit in the list, in the colour of its calendar
     p.click('.row[data-cal] .name:has-text("Personale")'); wait(p, 500); ok(on() == [], 'niente evidenziato entrando'); p.click('#listBody .ev:has-text("Riunione")'); wait(p, 700); p.go_back(); wait(p, 800); ok(on() == ['Riunione'], 'evidenziato uscendo senza modifiche ' + str(on())); p.mouse.move(1200, 500); wait(p, 300)
     bg = p.evaluate("[getComputedStyle($('#listBody .ev.on')).backgroundColor,getComputedStyle($('.row.on')).backgroundColor]"); ok(bg[0] == bg[1], 'stesso colore della barra laterale ' + str(bg)); p.screenshot(path=SHOT + '/d-acceso.png')
+    # all the events, of every calendar shown, in one list by date
+    MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre']
+    def order(p):
+        out, y = [], 0
+        for k, t in p.locator('#listBody > *').evaluate_all("l=>l.map(x=>[x.tagName,x.innerText.trim()])"):
+            if k == 'H2': y = int(t.split()[-1])
+            elif k == 'BUTTON': w = t.split('\n')[-1].split(', '); d = w[0].split(); out.append((y, MESI.index(d[2].lower()) + 1, int(d[1]), w[1] if len(w) > 1 else ''))
+        return out
+    p.click('#goAll'); wait(p, 600); body = p.inner_text('#listBody'); cs = p.locator('#listBody .ev').evaluate_all("l=>[...new Set(l.map(x=>x.style.getPropertyValue('--c')))]")
+    ok(p.inner_text('#listTitle') == 'Tutti gli eventi' and 'Consegna' in body and 'Dentista' in body and p.is_hidden('#listMenu'), 'vista eventi: tutti i calendari ' + body[:120])
+    ok(len(cs) >= 2 and p.locator('#goAll').evaluate("b=>b.parentNode.classList.contains('on')") and p.locator('.row[data-cal].on').count() == 0, 'colori dei calendari e voce evidenziata ' + str(cs))
+    o = order(p); ok(len(o) == p.locator('#listBody .ev').count() and o == sorted(o), 'in ordine di data, calendari mescolati ' + str(o[:6]))
+    p.click('#listBody .ev:has-text("Consegna")'); wait(p, 700); ok(p.locator('#goAll').evaluate("b=>b.parentNode.classList.contains('on')"), 'evidenziata anche nell’editor'); p.go_back(); wait(p, 800)
+    ok(p.inner_text('#listTitle') == 'Tutti gli eventi' and on() == ['Consegna'], 'si torna alla vista eventi, evento evidenziato ' + str(on())); p.screenshot(path=SHOT + '/d-tutti.png')
+    p.evaluate("saveMeta(calendars().find(c=>c.name=='Lavoro'),{hidden:true}); refresh()"); wait(p, 300); ok('Consegna' not in p.inner_text('#listBody') and 'Dentista' in p.inner_text('#listBody'), 'senza i calendari nascosti')
+    p.evaluate("saveMeta(calendars().find(c=>c.name=='Lavoro'),{hidden:false}); refresh()"); wait(p, 300)
+    p.click('.row[data-cal] .name:has-text("Personale")'); wait(p, 600); ok(p.inner_text('#listTitle') == 'Personale' and 'Consegna' not in p.inner_text('#listBody') and p.is_visible('#listMenu'), 'poi di nuovo un calendario solo')
     p.click('#listBody .ev:has-text("Dentista")'); wait(p, 700); p.fill('#evNotes', 'portare la tessera'); save(p); ok(on() == ['Dentista'], 'evidenziato dopo il salvataggio'); p.click('#goMonth'); wait(p, 500); p.click('.row[data-cal] .name:has-text("Personale")'); wait(p, 500); ok(on() == [], 'uscendo dall’elenco si azzera'); p.click('#goMonth'); wait(p, 500)
     # date chooser
     p.click('#monthTitle'); wait(p, 200); p.locator('#dateIn').press_sequentially('14032031'); ok(p.input_value('#dateIn') == '14/03/2031', 'data scritta'); p.screenshot(path=SHOT + '/d-data.png'); p.keyboard.press('Enter'); wait(p, 500)
