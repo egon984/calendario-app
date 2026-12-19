@@ -141,38 +141,31 @@ function dataChanged(received = false) { occCache.clear(); rev++; fireCache = nu
 const viewTz = () => state.vtz || evZone();
 // the zones are named by their city: in Italian where it has its own name, so that «Londra» finds London
 const IT_CITY = { Rome: 'Roma', London: 'Londra', Paris: 'Parigi', Berlin: 'Berlino', Lisbon: 'Lisbona', Athens: 'Atene', Moscow: 'Mosca', Warsaw: 'Varsavia', Prague: 'Praga', Brussels: 'Bruxelles', Copenhagen: 'Copenaghen', Stockholm: 'Stoccolma', Zurich: 'Zurigo', Dublin: 'Dublino', Belgrade: 'Belgrado', Bucharest: 'Bucarest', Kyiv: 'Kiev', Kiev: 'Kiev', Vatican: 'Vaticano', 'San Marino': 'San Marino', Luxembourg: 'Lussemburgo', Monaco: 'Monaco (Principato)', Cairo: 'Il Cairo', Jerusalem: 'Gerusalemme', Algiers: 'Algeri', Tunis: 'Tunisi', Tripoli: 'Tripoli', Beirut: 'Beirut', Damascus: 'Damasco', Tehran: 'Teheran', Riyadh: 'Riad', Kolkata: 'Calcutta (India)', Seoul: 'Seul', Shanghai: 'Shanghai (Cina)', Jakarta: 'Giacarta', Mexico_City: 'Città del Messico', Sao_Paulo: 'San Paolo', Bogota: 'Bogotà', Havana: "L'Avana", Reykjavik: 'Reykjavík', Azores: 'Azzorre', Canary: 'Canarie', Madeira: 'Madera', Ljubljana: 'Lubiana', Zagreb: 'Zagabria', Tirane: 'Tirana', Chisinau: 'Chișinău', Gibraltar: 'Gibilterra', Malta: 'Malta', Yerevan: 'Erevan', Muscat: 'Mascate', Kuwait: 'Kuwait', Qatar: 'Qatar', Baghdad: 'Baghdad', Kabul: 'Kabul', Ho_Chi_Minh: 'Ho Chi Minh', Addis_Ababa: 'Addis Abeba', Khartoum: 'Khartum', Asuncion: 'Asunción', Martinique: 'Martinica', Guadeloupe: 'Guadalupa', Jamaica: 'Giamaica', Puerto_Rico: 'Porto Rico', Bermuda: 'Bermude', Cape_Verde: 'Capo Verde', Faroe: 'Fær Øer', Fiji: 'Figi', Maldives: 'Maldive', Reunion: 'Riunione', Mauritius: 'Mauritius', Easter: 'Isola di Pasqua', Galapagos: 'Galápagos', Kaliningrad: 'Kaliningrad', Samara: 'Samara', Vladivostok: 'Vladivostok', Tokyo: 'Tokyo', UTC: 'UTC' };
-const IT_AREA = { Europe: 'Europa', America: 'America', Asia: 'Asia', Africa: 'Africa', Australia: 'Australia', Pacific: 'Pacifico', Atlantic: 'Atlantico', Indian: 'Oceano Indiano', Antarctica: 'Antartide', Arctic: 'Artico', Etc: '' };
 const cityIt = tz => { const k = (tz || DEV_TZ).split('/').pop(); return IT_CITY[k] || cityOf(tz); };
 const zoneLabel = (tz, what) => `${cityIt(tz)} · ${offsetOf(tz)}${what ? ' (' + what + ')' : ''}`;
-const fold = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[_/]/g, ' ');
-let zoneIndex = null;
-function zones() { // every zone, with what to find it by: its city (both names), its area, the Italian name of its time and the offset
-  if (zoneIndex) return zoneIndex;
-  zoneIndex = allZones().map(z => {
-    const city = cityIt(z), a0 = z.includes('/') ? z.split('/')[0] : '', area = a0 in IT_AREA ? IT_AREA[a0] : a0.replace(/_/g, ' ');
-    let gen = ''; try { gen = new Intl.DateTimeFormat('it-IT', { timeZone: z, timeZoneName: 'longGeneric' }).formatToParts(Date.now()).find(x => x.type === 'timeZoneName').value; } catch {}
-    return { z, label: city + (area && area !== city ? ' · ' + area : ''), off: offsetOf(z), key: fold(`${z} ${city} ${area} ${cityOf(z)} ${gen} ${offsetOf(z)}`) };
-  }).sort((a, b) => collator.compare(a.label, b.label));
-  return zoneIndex;
-}
-// a list that narrows while typing: resolves with the zone chosen, '' for the device's, null if left alone
-async function pickZone(title, cur, first) {
-  const input = el('input', { type: 'text', id: 'tzSearch', placeholder: 'Cerca una città o un fuso', autocomplete: 'off', autocorrect: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': 'Cerca un fuso orario' });
-  const list = el('div', { class: 'zlist', role: 'listbox', 'aria-label': title });
-  const row = (z, label, off) => el('button', { type: 'button', role: 'option', class: z === cur ? 'on' : '', 'aria-selected': String(z === cur), onclick: () => list.closest('.scrim').closeWith({ z }) }, el('span', {}, label), el('small', {}, off));
-  const draw = () => {
-    const q = fold(input.value).trim(), words = q.split(/\s+/).filter(Boolean);
-    // the cities whose name starts with what was typed come first, then those with a word that starts so, then the rest
-    const rank = x => { const n = fold(x.label); return n.startsWith(q) ? 0 : (' ' + x.key).includes(' ' + words[0]) ? 1 : 2; };
-    const hits = zones().filter(x => words.every(w => x.key.includes(w))).map(x => [rank(x), x]).sort((a, b) => a[0] - b[0]).map(r => r[1]);
-    list.replaceChildren(...(q ? [] : [...first.map(f => row(f.z, f.label, f.off)), el('hr')]), ...hits.map(x => row(x.z, x.label, x.off)), ...(hits.length ? [] : [el('p', { class: 'hint' }, 'Nessun fuso trovato')]));
-    list.scrollTop = 0;
-  };
-  input.addEventListener('input', draw);
-  input.addEventListener('keydown', e => { if (e.key === 'Enter') { const b = $('button', list); if (b) { e.preventDefault(); b.click(); } } });
-  draw();
-  const r = await ask({ title, body: el('div', { class: 'zpick' }, input, list), buttons: [CANCEL] });
-  return r && typeof r.z === 'string' ? r.z : null;
+// the same zone can have two names (Kiev and Kyiv): compared by the one the browser settles on
+const canon = z => { try { return new Intl.DateTimeFormat('en-US', { timeZone: z }).resolvedOptions().timeZone; } catch { return z; } };
+let regionNames = null;
+const countryIt = cc => { try { regionNames = regionNames || new Intl.DisplayNames(['it'], { type: 'region' }); return regionNames.of(cc) || cc; } catch { return cc; } };
+// a menu that goes down step by step: continent › country › city. Resolves with the zone chosen, '' for the device's, null if left alone
+function pickZone(title, cur, first) {
+  return new Promise(done => {
+    const list = el('div', { class: 'zlist', role: 'listbox', 'aria-label': title }), c0 = cur ? canon(cur) : cur;
+    const has = zs => zs.some(z => canon(z) === c0);
+    const close = z => { list.closest('.scrim').closeWith({ z }); };
+    const row = (label, small, on, act, cls = '') => el('button', { type: 'button', class: cls + (on ? ' on' : ''), onclick: act }, el('span', {}, label), small ? el('small', {}, small) : null);
+    const show = kids => { list.replaceChildren(...kids); list.scrollTop = 0; const b = $('button', list); if (b) b.focus({ preventScroll: true }); };
+    const sorted = (xs, name) => xs.map(x => [name(x), x]).sort((a, b) => collator.compare(a[0], b[0]));
+    const top = () => show([...first.map(f => row(f.label, f.off, f.z === cur, () => close(f.z))), el('hr'),
+      ...ZONES.map(([cont, m]) => row(cont, '›', has(Object.values(m).flat()), () => countries(cont, m))),
+      el('hr'), row('UTC (tempo universale)', 'UTC+0', c0 === 'UTC', () => close('UTC'))]);
+    const countries = (cont, m) => show([row('‹ ' + cont, '', false, top, 'up'),
+      ...sorted(Object.keys(m), countryIt).map(([name, cc]) => { const zs = m[cc]; return row(name, zs.length > 1 ? zs.length + ' fusi ›' : offsetOf(zs[0]), has(zs), () => zs.length > 1 ? cities(cont, m, cc) : close(zs[0])); })]);
+    const cities = (cont, m, cc) => show([row('‹ ' + countryIt(cc), '', false, () => countries(cont, m), 'up'),
+      ...sorted(m[cc], cityIt).map(([name, z]) => row(name, offsetOf(z), canon(z) === c0, () => close(z)))]);
+    ask({ title, body: el('div', { class: 'zpick' }, list), buttons: [CANCEL], focus: false }).then(r => done(r && typeof r.z === 'string' ? r.z : null));
+    top();
+  });
 }
 let tzSig = '';
 function drawTzPicks() {

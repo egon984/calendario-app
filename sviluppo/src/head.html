@@ -75,11 +75,11 @@ header.bar h1 { font-size: 18px; font-weight: 700; margin: 0 8px; flex: 1; min-w
 .tzpick { border: 0; font: inherit; position: relative; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px 0 10px; border-radius: 999px; background: var(--hover); color: var(--fg); font-weight: 600; flex: none; max-width: 34vw; margin: 0 4px; }
 .tzpick svg { order: -1; width: 18px; height: 18px; flex: none; }
 .tzpick b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
-.zpick input { width: 100%; }
 .zlist { max-height: min(52vh, 440px); overflow-y: auto; margin: 10px -8px 0; }
 .zlist button { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; width: 100%; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left; padding: 10px 8px; border-radius: 8px; }
 .zlist button:hover, .zlist button:focus-visible { background: var(--hover); }
 .zlist button.on { color: var(--accent); font-weight: 650; }
+.zlist button.up { color: var(--accent); font-weight: 650; position: sticky; top: 0; background: var(--card); z-index: 1; }
 .zlist small { color: var(--dim); white-space: nowrap; flex: none; }
 .zlist hr { border: 0; border-top: 1px solid var(--line); margin: 6px 8px; }
 .zlist .hint { padding: 10px 8px; }

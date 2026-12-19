@@ -163,25 +163,33 @@ with sync_playwright() as pw:
     p.click('.row[data-cal] .name:has-text("Personale")'); wait(p, 600); ok(p.inner_text('#listTitle') == 'Personale' and 'Consegna' not in p.inner_text('#listBody') and p.is_visible('#listMenu'), 'poi di nuovo un calendario solo')
     # time zones: the view only moves what is shown; the preference moves the moments; the events never change
     FILES = "[...files].filter(([k])=>k.startsWith('calendari/')).map(([k,r])=>k+r.text).sort().join('|')"
-    def tz(sel, q, z):
-        p.click(sel); wait(p, 300); p.fill('#tzSearch', q); wait(p, 150); p.click(f'.zlist button:has-text("{z}")'); wait(p, 400)
+    def tz(sel, *path):  # continent › country › city, as a person would
+        p.click(sel); wait(p, 300)
+        for x in path: p.click(f'.zlist button:has(span:text-is("{x}"))'); wait(p, 150)
+        wait(p, 300)
     JOBS = "(()=>{const n={};return Object.fromEntries(upcoming().filter(j=>j.d.day).map(j=>{const k=j.d.id+'/'+j.d.day;n[k]=(n[k]||0)+1;return [k+'/'+n[k],j.ts]}))})()"
     DAYS = "d=>(eventsBetween(dn(d),dn(d)).get(dn(d))||[]).map(x=>x.e.title+' '+(x.time||''))"
     f0, jobs0 = p.evaluate(FILES), p.evaluate(JOBS)
     ok(p.inner_text('#listTz b') == 'Roma' and not p.locator('#listTz.on').count() and p.evaluate('evZone()') == 'Europe/Rome', 'di partenza il fuso del dispositivo')
-    tz('#listTz', 'york', 'New York'); wait(p, 400)
+    tz('#listTz', 'America del Nord e centrale', 'Stati Uniti', 'New York'); wait(p, 400)
     ok('Giovedì 17 dicembre, 10:00' in p.inner_text('#listBody') and p.locator('#listTz.on').count() == 1, 'vista da New York: Dentista alle 10 ' + p.inner_text('#listBody')[:160])
     p.click('#goMonth'); wait(p, 500); ok(p.inner_text('#monthTz b') == 'New York' and p.evaluate(DAYS, '2026-12-17') == ['Dentista 10:00'], 'stesso fuso nel mese ' + str(p.evaluate(DAYS, '2026-12-17')))
-    tz('#monthTz', 'tok', 'Tokyo')
+    tz('#monthTz', 'Asia', 'Giappone')
     ok(p.evaluate(DAYS, '2026-12-17') == [] and 'Dentista 00:00' in p.evaluate(DAYS, '2026-12-18'), 'da Tokyo il giorno dopo, a mezzanotte ' + str(p.evaluate(DAYS, '2026-12-18')))
     ok(p.evaluate(FILES) == f0 and p.evaluate(JOBS) == jobs0, 'la vista non tocca né eventi né notifiche')
-    tz('#monthTz', 'roma', 'Roma'); ok(p.evaluate('state.vtz') is None and not p.locator('#monthTz.on').count() and p.evaluate(DAYS, '2026-12-17') == ['Dentista 16:00'], 'di nuovo come prima')
-    tz('#monthTz', 'tokyo', 'Tokyo'); p.reload(); wait(p, 1500); ok(p.inner_text('#monthTz b') == 'Roma', 'riaprendo, la vista torna al fuso degli eventi')
+    tz('#monthTz', 'Roma (quello degli eventi)'); ok(p.evaluate('state.vtz') is None and not p.locator('#monthTz.on').count() and p.evaluate(DAYS, '2026-12-17') == ['Dentista 16:00'], 'di nuovo come prima')
+    tz('#monthTz', 'Asia', 'Giappone'); p.reload(); wait(p, 1500); ok(p.inner_text('#monthTz b') == 'Roma', 'riaprendo, la vista torna al fuso degli eventi')
     # the preference: the same events, read in another zone
     p.click('#setBtn'); wait(p, 500); ok(p.inner_text('#prefTz').startswith('Del dispositivo · Roma'), 'preferenza: del dispositivo')
-    p.click('#prefTz'); wait(p, 300); L = p.locator('.zlist button').count(); p.fill('#tzSearch', 'londra'); wait(p, 150)
-    ok(p.locator('.zlist button').count() < L and p.locator('.zlist button').first.inner_text().startswith('Londra'), 'filtra mentre si scrive, in italiano: ' + p.locator('.zlist button').first.inner_text())
-    p.fill('#tzSearch', 'new yo'); wait(p, 150); p.press('#tzSearch', 'Enter'); wait(p, 500); ok(p.inner_text('#prefTz').startswith('New York'), 'Invio sceglie il primo')
+    p.click('#prefTz'); wait(p, 300); T = lambda: p.locator('.zlist button span').all_inner_texts()
+    ok(T()[1:8] == ['Europa', 'Asia', 'Africa', 'America del Nord e centrale', 'America del Sud', 'Oceania', 'Antartide'], 'prima i continenti ' + str(T()[:9]))
+    p.click('.zlist button:has(span:text-is("Europa"))'); wait(p, 150); ok('Italia' in T() and 'Russia' in T() and 'Regno Unito' in T() and T()[0] == '‹ Europa', 'poi gli stati, in italiano')
+    p.click('.zlist button:has(span:text-is("Russia"))'); wait(p, 150); ok('Mosca' in T() and 'Vladivostok' not in T(), 'poi le città: la Russia europea in Europa ' + str(T()))
+    p.click('.zlist button.up'); wait(p, 150); p.click('.zlist button.up'); wait(p, 150); ok(T()[1] == 'Europa', 'si torna indietro')
+    p.click('.zlist button:has(span:text-is("Europa"))'); wait(p, 150); p.click('.zlist button:has(span:text-is("Regno Unito"))'); wait(p, 400); ok(p.inner_text('#prefTz').startswith('Londra'), 'uno stato con un solo fuso si sceglie subito')
+    p.click('#prefTz'); wait(p, 300); tz_on = p.locator('.zlist button.on span').all_inner_texts(); ok(tz_on == ['Europa'], 'il continente scelto è evidenziato ' + str(tz_on))
+    for x in ['America del Nord e centrale', 'Stati Uniti', 'New York']: p.click(f'.zlist button:has(span:text-is("{x}"))'); wait(p, 150)
+    wait(p, 400)
     jobs1 = p.evaluate(JOBS); pr = p.evaluate("JSON.parse(files.get('impostazioni.json').text)")
     ok(pr.get('tz') == 'America/New_York' and p.evaluate(FILES) == f0, 'salvata nelle impostazioni, eventi identici')
     win = [k for k in jobs0 if k in jobs1 and jobs0[k] < 1804000000000]  # until early March, before the clocks change
