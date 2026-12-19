@@ -72,10 +72,17 @@ header.bar {
 header.bar h1 { font-size: 18px; font-weight: 700; margin: 0 8px; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .icon-btn { width: 44px; height: 44px; border: 0; border-radius: 10px; background: transparent; display: inline-flex; align-items: center; justify-content: center; flex: none; padding: 0; }
 .icon-btn:active { background: var(--sel); }
-.tzpick { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px 0 10px; border-radius: 999px; background: var(--hover); color: var(--fg); font-weight: 600; flex: none; max-width: 34vw; margin: 0 4px; }
+.tzpick { border: 0; font: inherit; position: relative; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px 0 10px; border-radius: 999px; background: var(--hover); color: var(--fg); font-weight: 600; flex: none; max-width: 34vw; margin: 0 4px; }
 .tzpick svg { order: -1; width: 18px; height: 18px; flex: none; }
 .tzpick b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
-.tzpick select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
+.zpick input { width: 100%; }
+.zlist { max-height: min(52vh, 440px); overflow-y: auto; margin: 10px -8px 0; }
+.zlist button { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; width: 100%; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left; padding: 10px 8px; border-radius: 8px; }
+.zlist button:hover, .zlist button:focus-visible { background: var(--hover); }
+.zlist button.on { color: var(--accent); font-weight: 650; }
+.zlist small { color: var(--dim); white-space: nowrap; flex: none; }
+.zlist hr { border: 0; border-top: 1px solid var(--line); margin: 6px 8px; }
+.zlist .hint { padding: 10px 8px; }
 .tzpick.on { background: var(--accent); color: var(--accent-fg); }
 .tzpick i { display: none; font-style: normal; white-space: nowrap; }
 /* on the phone the bar has little room: the globe alone, and the offset when the view looks from another zone */
@@ -363,7 +370,7 @@ try { if (localStorage.getItem('cal.lock')) document.documentElement.classList.a
       <button id="monthTitle" aria-label="Vai a una data" title="Vai a una data"></button>
       <span class="grow"></span>
       <span class="net hidden phone-only"></span>
-      <label class="tzpick" id="monthTz" data-i="globe"><b></b><i></i><select aria-label="Fuso orario della vista"></select></label>
+      <button class="tzpick" id="monthTz" data-i="globe" aria-label="Fuso orario della vista"><b></b><i></i></button>
       <button class="pill-btn flat" id="todayBtn">Oggi</button>
       <button class="icon-btn desk-only" id="prevM" data-i="left" aria-label="Mese precedente" title="Mese precedente"></button>
       <button class="icon-btn desk-only" id="nextM" data-i="right" aria-label="Mese successivo" title="Mese successivo"></button>
@@ -380,7 +387,7 @@ try { if (localStorage.getItem('cal.lock')) document.documentElement.classList.a
     <header class="bar">
       <button class="icon-btn phone-only" data-back data-i="left" aria-label="Indietro"></button>
       <h1 id="listTitle"></h1>
-      <label class="tzpick" id="listTz" data-i="globe"><b></b><i></i><select aria-label="Fuso orario della vista"></select></label>
+      <button class="tzpick" id="listTz" data-i="globe" aria-label="Fuso orario della vista"><b></b><i></i></button>
       <button class="icon-btn" id="listMenu" data-i="dots" aria-label="Azioni sul calendario" title="Azioni sul calendario"></button>
     </header>
     <div class="evs" id="listBody"></div>
@@ -1671,24 +1678,51 @@ function dataChanged(received = false) { occCache.clear(); rev++; fireCache = nu
 /* ---------- time zones ---------- */
 // the views can look from another zone: only what is shown moves, never the events. Back to the events' zone when the app is opened again
 const viewTz = () => state.vtz || evZone();
-let zoneList = null;
-function zoneItems(first) { // [value, label]: the ones to have at hand first, then all of them by name
-  if (!zoneList) zoneList = allZones().map(z => [z, z.replace(/_/g, ' ') + ' · ' + offsetOf(z)]).sort((x, y) => collator.compare(x[1], y[1]));
-  return [...first, ...zoneList.filter(([z]) => !first.some(f => f[0] === z))];
+// the zones are named by their city: in Italian where it has its own name, so that «Londra» finds London
+const IT_CITY = { Rome: 'Roma', London: 'Londra', Paris: 'Parigi', Berlin: 'Berlino', Lisbon: 'Lisbona', Athens: 'Atene', Moscow: 'Mosca', Warsaw: 'Varsavia', Prague: 'Praga', Brussels: 'Bruxelles', Copenhagen: 'Copenaghen', Stockholm: 'Stoccolma', Zurich: 'Zurigo', Dublin: 'Dublino', Belgrade: 'Belgrado', Bucharest: 'Bucarest', Kyiv: 'Kiev', Kiev: 'Kiev', Vatican: 'Vaticano', 'San Marino': 'San Marino', Luxembourg: 'Lussemburgo', Monaco: 'Monaco (Principato)', Cairo: 'Il Cairo', Jerusalem: 'Gerusalemme', Algiers: 'Algeri', Tunis: 'Tunisi', Tripoli: 'Tripoli', Beirut: 'Beirut', Damascus: 'Damasco', Tehran: 'Teheran', Riyadh: 'Riad', Kolkata: 'Calcutta (India)', Seoul: 'Seul', Shanghai: 'Shanghai (Cina)', Jakarta: 'Giacarta', Mexico_City: 'Città del Messico', Sao_Paulo: 'San Paolo', Bogota: 'Bogotà', Havana: "L'Avana", Reykjavik: 'Reykjavík', Azores: 'Azzorre', Canary: 'Canarie', Madeira: 'Madera', Ljubljana: 'Lubiana', Zagreb: 'Zagabria', Tirane: 'Tirana', Chisinau: 'Chișinău', Gibraltar: 'Gibilterra', Malta: 'Malta', Yerevan: 'Erevan', Muscat: 'Mascate', Kuwait: 'Kuwait', Qatar: 'Qatar', Baghdad: 'Baghdad', Kabul: 'Kabul', Ho_Chi_Minh: 'Ho Chi Minh', Addis_Ababa: 'Addis Abeba', Khartoum: 'Khartum', Asuncion: 'Asunción', Martinique: 'Martinica', Guadeloupe: 'Guadalupa', Jamaica: 'Giamaica', Puerto_Rico: 'Porto Rico', Bermuda: 'Bermude', Cape_Verde: 'Capo Verde', Faroe: 'Fær Øer', Fiji: 'Figi', Maldives: 'Maldive', Reunion: 'Riunione', Mauritius: 'Mauritius', Easter: 'Isola di Pasqua', Galapagos: 'Galápagos', Kaliningrad: 'Kaliningrad', Samara: 'Samara', Vladivostok: 'Vladivostok', Tokyo: 'Tokyo', UTC: 'UTC' };
+const IT_AREA = { Europe: 'Europa', America: 'America', Asia: 'Asia', Africa: 'Africa', Australia: 'Australia', Pacific: 'Pacifico', Atlantic: 'Atlantico', Indian: 'Oceano Indiano', Antarctica: 'Antartide', Arctic: 'Artico', Etc: '' };
+const cityIt = tz => { const k = (tz || DEV_TZ).split('/').pop(); return IT_CITY[k] || cityOf(tz); };
+const zoneLabel = (tz, what) => `${cityIt(tz)} · ${offsetOf(tz)}${what ? ' (' + what + ')' : ''}`;
+const fold = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[_/]/g, ' ');
+let zoneIndex = null;
+function zones() { // every zone, with what to find it by: its city (both names), its area, the Italian name of its time and the offset
+  if (zoneIndex) return zoneIndex;
+  zoneIndex = allZones().map(z => {
+    const city = cityIt(z), a0 = z.includes('/') ? z.split('/')[0] : '', area = a0 in IT_AREA ? IT_AREA[a0] : a0.replace(/_/g, ' ');
+    let gen = ''; try { gen = new Intl.DateTimeFormat('it-IT', { timeZone: z, timeZoneName: 'longGeneric' }).formatToParts(Date.now()).find(x => x.type === 'timeZoneName').value; } catch {}
+    return { z, label: city + (area && area !== city ? ' · ' + area : ''), off: offsetOf(z), key: fold(`${z} ${city} ${area} ${cityOf(z)} ${gen} ${offsetOf(z)}`) };
+  }).sort((a, b) => collator.compare(a.label, b.label));
+  return zoneIndex;
 }
-const zoneLabel = (tz, what) => `${cityOf(tz)} · ${offsetOf(tz)}${what ? ' (' + what + ')' : ''}`;
+// a list that narrows while typing: resolves with the zone chosen, '' for the device's, null if left alone
+async function pickZone(title, cur, first) {
+  const input = el('input', { type: 'text', id: 'tzSearch', placeholder: 'Cerca una città o un fuso', autocomplete: 'off', autocorrect: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': 'Cerca un fuso orario' });
+  const list = el('div', { class: 'zlist', role: 'listbox', 'aria-label': title });
+  const row = (z, label, off) => el('button', { type: 'button', role: 'option', class: z === cur ? 'on' : '', 'aria-selected': String(z === cur), onclick: () => list.closest('.scrim').closeWith({ z }) }, el('span', {}, label), el('small', {}, off));
+  const draw = () => {
+    const q = fold(input.value).trim(), words = q.split(/\s+/).filter(Boolean);
+    // the cities whose name starts with what was typed come first, then those with a word that starts so, then the rest
+    const rank = x => { const n = fold(x.label); return n.startsWith(q) ? 0 : (' ' + x.key).includes(' ' + words[0]) ? 1 : 2; };
+    const hits = zones().filter(x => words.every(w => x.key.includes(w))).map(x => [rank(x), x]).sort((a, b) => a[0] - b[0]).map(r => r[1]);
+    list.replaceChildren(...(q ? [] : [...first.map(f => row(f.z, f.label, f.off)), el('hr')]), ...hits.map(x => row(x.z, x.label, x.off)), ...(hits.length ? [] : [el('p', { class: 'hint' }, 'Nessun fuso trovato')]));
+    list.scrollTop = 0;
+  };
+  input.addEventListener('input', draw);
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') { const b = $('button', list); if (b) { e.preventDefault(); b.click(); } } });
+  draw();
+  const r = await ask({ title, body: el('div', { class: 'zpick' }, input, list), buttons: [CANCEL] });
+  return r && typeof r.z === 'string' ? r.z : null;
+}
 let tzSig = '';
 function drawTzPicks() {
   const sig = evZone() + '|' + viewTz();
   if (sig === tzSig) return; tzSig = sig;
   for (const l of $$('.tzpick')) {
-    const s = l.querySelector('select');
-    s.replaceChildren(...zoneItems([[evZone(), zoneLabel(evZone(), 'quello degli eventi')]]).map(([k, t]) => el('option', { value: k }, t)));
-    s.value = viewTz(); l.querySelector('b').textContent = cityOf(viewTz()); l.querySelector('i').textContent = offsetOf(viewTz()); l.classList.toggle('on', !!state.vtz);
+    l.querySelector('b').textContent = cityIt(viewTz()); l.querySelector('i').textContent = offsetOf(viewTz()); l.classList.toggle('on', !!state.vtz);
     l.title = 'Fuso orario della vista: ' + zoneLabel(viewTz());
   }
 }
-for (const s of $$('.tzpick select')) s.addEventListener('change', () => { state.vtz = s.value === evZone() ? null : s.value; refresh(); });
+for (const b of $$('.tzpick')) b.addEventListener('click', async () => { const z = await pickZone('Fuso orario della vista', viewTz(), [{ z: evZone(), label: cityIt(evZone()) + ' (quello degli eventi)', off: offsetOf(evZone()) }]); if (z == null) return; state.vtz = z && z !== evZone() ? z : null; refresh(); });
 function eventsBetween(a, b) {
   const V = viewTz(), key = a + '-' + b + '-' + V + '-' + evZone();
   if (occCache.has(key)) return occCache.get(key);
@@ -1911,7 +1945,7 @@ function renderAgenda() {
   $('#monthPane').classList.toggle('bare', none);
   if (none && wide()) { agendaDay = null; return; }
   const d = state.sel, body = $('#agendaBody'), top = d === agendaDay ? body.scrollTop : 0; agendaDay = d;
-  $('#agendaTitle').textContent = cap(longDate(d)) + (d === today() ? ' · oggi' : '') + (state.vtz ? ' · ora di ' + cityOf(state.vtz) : '');
+  $('#agendaTitle').textContent = cap(longDate(d)) + (d === today() ? ' · oggi' : '') + (state.vtz ? ' · ora di ' + cityIt(state.vtz) : '');
   body.replaceChildren(...dayRows(d, 'month')); body.scrollTop = top;
 }
 function renderList(toNow) {
@@ -2318,7 +2352,7 @@ async function importArchive(man, found) {
 }
 
 /* =================== settings =================== */
-const VERSION = '36'; // filled in by build.py with the number in sw.js
+const VERSION = '37'; // filled in by build.py with the number in sw.js
 let setAnim = null;
 const trial = () => !!(window.claude && window.claude.use); // the page is open inside Claude, not at its own address
 function openSettings() {
@@ -2341,7 +2375,7 @@ function renderSettings() {
   const showB = el('button', { type: 'button', class: 'pill-btn flat fix', onclick: () => { const s = tok.type === 'password'; tok.type = s ? 'text' : 'password'; showB.textContent = s ? 'Nascondi' : 'Mostra'; } }, 'Mostra');
   $('#setBody').replaceChildren(
     group("Colore d'accento", colorPicker(prefs.accent, h => savePrefs({ accent: h }), true)),
-    group('Fuso orario degli eventi', sel(zoneItems([['', `Del dispositivo · ${zoneLabel(DEV_TZ)}`]]), prefs.tz || '', k => { savePrefs({ tz: k || null }); state.vtz = null; dataChanged(); refresh(); }, 'Fuso orario degli eventi', 'prefTz'),
+    group('Fuso orario degli eventi', el('button', { type: 'button', class: 'pill-btn flat', id: 'prefTz', onclick: async () => { const z = await pickZone('Fuso orario degli eventi', prefs.tz || '', [{ z: '', label: 'Del dispositivo · ' + cityIt(DEV_TZ), off: offsetOf(DEV_TZ) }]); if (z == null || z === (prefs.tz || '')) return; savePrefs({ tz: z || null }); state.vtz = null; dataChanged(); refresh(); renderSettings(); } }, prefs.tz ? zoneLabel(prefs.tz) : 'Del dispositivo · ' + zoneLabel(DEV_TZ)),
       hint('Gli orari di tutti gli eventi e delle notifiche si intendono in questo fuso. Gli eventi non vengono modificati.')),
     pushGroup(),
     group('Archivio completo', hint('Tutti i calendari e le impostazioni dell’app in un solo file .zip. Le credenziali non vengono mai incluse.'),
