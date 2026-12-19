@@ -161,6 +161,32 @@ with sync_playwright() as pw:
     p.evaluate("saveMeta(calendars().find(c=>c.name=='Lavoro'),{hidden:true}); refresh()"); wait(p, 300); ok('Consegna' not in p.inner_text('#listBody') and 'Dentista' in p.inner_text('#listBody'), 'senza i calendari nascosti')
     p.evaluate("saveMeta(calendars().find(c=>c.name=='Lavoro'),{hidden:false}); refresh()"); wait(p, 300)
     p.click('.row[data-cal] .name:has-text("Personale")'); wait(p, 600); ok(p.inner_text('#listTitle') == 'Personale' and 'Consegna' not in p.inner_text('#listBody') and p.is_visible('#listMenu'), 'poi di nuovo un calendario solo')
+    # time zones: the view only moves what is shown; the preference moves the moments; the events never change
+    FILES = "[...files].filter(([k])=>k.startsWith('calendari/')).map(([k,r])=>k+r.text).sort().join('|')"
+    JOBS = "(()=>{const n={};return Object.fromEntries(upcoming().filter(j=>j.d.day).map(j=>{const k=j.d.id+'/'+j.d.day;n[k]=(n[k]||0)+1;return [k+'/'+n[k],j.ts]}))})()"
+    DAYS = "d=>(eventsBetween(dn(d),dn(d)).get(dn(d))||[]).map(x=>x.e.title+' '+(x.time||''))"
+    f0, jobs0 = p.evaluate(FILES), p.evaluate(JOBS)
+    ok(p.inner_text('#listTz b') == 'Rome' and not p.locator('#listTz.on').count() and p.evaluate('evZone()') == 'Europe/Rome', 'di partenza il fuso del dispositivo')
+    p.select_option('#listTz select', 'America/New_York'); wait(p, 400)
+    ok('Giovedì 17 dicembre, 10:00' in p.inner_text('#listBody') and p.locator('#listTz.on').count() == 1, 'vista da New York: Dentista alle 10 ' + p.inner_text('#listBody')[:160])
+    p.click('#goMonth'); wait(p, 500); ok(p.inner_text('#monthTz b') == 'New York' and p.evaluate(DAYS, '2026-12-17') == ['Dentista 10:00'], 'stesso fuso nel mese ' + str(p.evaluate(DAYS, '2026-12-17')))
+    p.select_option('#monthTz select', 'Asia/Tokyo'); wait(p, 400)
+    ok(p.evaluate(DAYS, '2026-12-17') == [] and 'Dentista 00:00' in p.evaluate(DAYS, '2026-12-18'), 'da Tokyo il giorno dopo, a mezzanotte ' + str(p.evaluate(DAYS, '2026-12-18')))
+    ok(p.evaluate(FILES) == f0 and p.evaluate(JOBS) == jobs0, 'la vista non tocca né eventi né notifiche')
+    p.select_option('#monthTz select', 'Europe/Rome'); wait(p, 400); ok(p.evaluate('state.vtz') is None and not p.locator('#monthTz.on').count() and p.evaluate(DAYS, '2026-12-17') == ['Dentista 16:00'], 'di nuovo come prima')
+    p.select_option('#monthTz select', 'Asia/Tokyo'); p.reload(); wait(p, 1500); ok(p.inner_text('#monthTz b') == 'Rome', 'riaprendo, la vista torna al fuso degli eventi')
+    # the preference: the same events, read in another zone
+    p.click('#setBtn'); wait(p, 500); ok(p.input_value('#prefTz') == '', 'preferenza: del dispositivo')
+    p.select_option('#prefTz', 'America/New_York'); wait(p, 500)
+    jobs1 = p.evaluate(JOBS); pr = p.evaluate("JSON.parse(files.get('impostazioni.json').text)")
+    ok(pr.get('tz') == 'America/New_York' and p.evaluate(FILES) == f0, 'salvata nelle impostazioni, eventi identici')
+    win = [k for k in jobs0 if k in jobs1 and jobs0[k] < 1804000000000]  # until early March, before the clocks change
+    ok(len(win) >= 3 and all(jobs1[k] - jobs0[k] == 6 * 3600000 for k in win), 'notifiche 6 ore dopo (ora di New York) ' + str(sorted({(jobs1[k] - jobs0[k]) / 3600000 for k in win})))
+    p.click('#setBack'); wait(p, 400); ok(p.inner_text('#monthTz b') == 'New York' and p.evaluate(DAYS, '2026-12-17') == ['Dentista 16:00'], 'nel mese gli orari restano quelli scritti')
+    p.click('#setBtn'); wait(p, 500); p.select_option('#prefTz', ''); wait(p, 500)
+    ok(p.evaluate(JOBS) == jobs0 and p.evaluate(FILES) == f0 and p.evaluate('evZone()') == 'Europe/Rome', 'tornando al dispositivo, tutto identico a prima')
+    p.click('#setBack'); wait(p, 400); p.screenshot(path=SHOT + '/d-fuso.png')
+    p.click('.row[data-cal] .name:has-text("Personale")'); wait(p, 600)
     p.click('#listBody .ev:has-text("Dentista")'); wait(p, 700); p.fill('#evNotes', 'portare la tessera'); save(p); ok(on() == ['Dentista'], 'evidenziato dopo il salvataggio'); p.click('#goMonth'); wait(p, 500); p.click('.row[data-cal] .name:has-text("Personale")'); wait(p, 500); ok(on() == [], 'uscendo dall’elenco si azzera'); p.click('#goMonth'); wait(p, 500)
     # date chooser
     p.click('#monthTitle'); wait(p, 200); p.locator('#dateIn').press_sequentially('14032031'); ok(p.input_value('#dateIn') == '14/03/2031', 'data scritta'); p.screenshot(path=SHOT + '/d-data.png'); p.keyboard.press('Enter'); wait(p, 500)

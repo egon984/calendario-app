@@ -62,7 +62,7 @@ function openMenu(anchor, items, pos = null) {
 }
 
 /* =================== navigation =================== */
-const state = { view: 'month', y: 0, m: 0, cal: null, day: null, sel: null, picked: null }; // sel: the day whose events are shown beside (or under) the month
+const state = { view: 'month', y: 0, m: 0, cal: null, day: null, sel: null, picked: null, vtz: null }; // vtz: the zone the views look from, only for the eyes // sel: the day whose events are shown beside (or under) the month
 // picked: the event last opened, lit in the lists
 const PANE = { cals: '#sidebar', month: '#monthPane', list: '#listPane', event: '#eventPane' };
 const DEPTH = { cals: 0, month: 1, list: 1, event: 3 };
@@ -136,19 +136,49 @@ $('#toCals').addEventListener('click', back);
 const occCache = new Map(); // "from-to" → Map(day → [{ c, e, day }])
 let rev = 0;
 function dataChanged(received = false) { occCache.clear(); rev++; fireCache = null; if (received) schedulePush(90000, false); else schedulePush(); }
+/* ---------- time zones ---------- */
+// the views can look from another zone: only what is shown moves, never the events. Back to the events' zone when the app is opened again
+const viewTz = () => state.vtz || evZone();
+let zoneList = null;
+function zoneItems(first) { // [value, label]: the ones to have at hand first, then all of them by name
+  if (!zoneList) zoneList = allZones().map(z => [z, z.replace(/_/g, ' ') + ' · ' + offsetOf(z)]).sort((x, y) => collator.compare(x[1], y[1]));
+  return [...first, ...zoneList.filter(([z]) => !first.some(f => f[0] === z))];
+}
+const zoneLabel = (tz, what) => `${cityOf(tz)} · ${offsetOf(tz)}${what ? ' (' + what + ')' : ''}`;
+let tzSig = '';
+function drawTzPicks() {
+  const sig = evZone() + '|' + viewTz();
+  if (sig === tzSig) return; tzSig = sig;
+  for (const l of $$('.tzpick')) {
+    const s = l.querySelector('select');
+    s.replaceChildren(...zoneItems([[evZone(), zoneLabel(evZone(), 'quello degli eventi')]]).map(([k, t]) => el('option', { value: k }, t)));
+    s.value = viewTz(); l.querySelector('b').textContent = cityOf(viewTz()); l.querySelector('i').textContent = offsetOf(viewTz()); l.classList.toggle('on', !!state.vtz);
+    l.title = 'Fuso orario della vista: ' + zoneLabel(viewTz());
+  }
+}
+for (const s of $$('.tzpick select')) s.addEventListener('change', () => { state.vtz = s.value === evZone() ? null : s.value; refresh(); });
 function eventsBetween(a, b) {
-  const key = a + '-' + b;
+  const V = viewTz(), key = a + '-' + b + '-' + V + '-' + evZone();
   if (occCache.has(key)) return occCache.get(key);
   const map = new Map();
-  for (const c of calendars()) if (!c.hidden) for (const e of c.events.values()) for (const d of expand(e, a, b)) { if (!map.has(d)) map.set(d, []); map.get(d).push({ c, e, day: d }); }
-  for (const l of map.values()) l.sort((x, y) => (x.e.time || '').localeCompare(y.e.time || '') || x.c.order - y.c.order || collator.compare(x.e.title, y.e.title));
+  // each occurrence keeps its own day (to open it) and is placed on the day and at the time the view's zone gives it
+  const moves = V !== evZone();
+  for (const c of calendars()) if (!c.hidden) for (const e of c.events.values()) {
+    const m = moves && e.time;
+    for (const d of expand(e, m ? a - 1 : a, m ? b + 1 : b)) {
+      const s = m ? seen(e, d, V) : { day: d, time: e.time };
+      if (s.day < a || s.day > b) continue;
+      if (!map.has(s.day)) map.set(s.day, []); map.get(s.day).push({ c, e, day: d, time: s.time });
+    }
+  }
+  for (const l of map.values()) l.sort((x, y) => (x.time || '').localeCompare(y.time || '') || x.c.order - y.c.order || collator.compare(x.e.title, y.e.title));
   if (occCache.size > 30) occCache.clear();
   occCache.set(key, map);
   return map;
 }
 const titleOf = e => e.title || 'Senza nome';
 function refresh(scroll = false) {
-  renderCals(); showNet();
+  drawTzPicks(); renderCals(); showNet();
   if (state.view === 'list' && state.cal !== ALL && !cals.has(state.cal)) { state.view = 'month'; document.body.dataset.view = 'month'; }
   if (state.view === 'month' || state.view === 'cals') renderMonth();
   if (state.view === 'list') renderList(scroll);
@@ -234,7 +264,7 @@ function buildMonth(y, m) {
     const cell = el('button', { class: 'cell' + (P.m !== m ? ' out' : '') + (d === t ? ' today' : '') + (wdOf(d) === 7 ? ' sun' : '') + (d === state.sel && P.m === m ? ' sel' : ''), 'data-d': d, 'aria-label': `${longDate(d)}${evs.length ? ', ' + plural(evs.length, 'evento', 'eventi') : ''}`, onclick: () => openDay(d) }, el('span', { class: 'num' }, P.d));
     if (evs.length && big) {
       const n = evs.length <= room ? evs.length : Math.max(0, room - 1);
-      const chips = evs.slice(0, n).map(({ c, e }) => el('span', { class: 'chip' + (e.time ? '' : ' full'), style: tint(c.color), title: titleOf(e) }, e.time ? el('b', {}, e.time) : null, titleOf(e)));
+      const chips = evs.slice(0, n).map(({ c, e, time }) => el('span', { class: 'chip' + (time ? '' : ' full'), style: tint(c.color), title: titleOf(e) }, time ? el('b', {}, time) : null, titleOf(e)));
       cell.append(el('span', { class: 'chips' }, chips, n < evs.length ? el('span', { class: 'more' }, n ? '+' + (evs.length - n) : plural(evs.length, 'evento', 'eventi')) : null));
     } else if (evs.length) {
       const cols = [...new Set(evs.map(x => x.c.color))], dots = cols.length >= Math.min(evs.length, 4) ? cols : evs.map(x => x.c.color);
@@ -340,7 +370,7 @@ const openDay = d => {
   markSel($('#months').firstElementChild); renderAgenda();
 };
 function markSel(box) { $$('.cell.sel', box).forEach(x => x.classList.remove('sel')); const c = $(`.cell[data-d="${state.sel}"]:not(.out)`, box); if (c) c.classList.add('sel'); }
-const dayRows = (d, from) => { const evs = eventsBetween(d, d).get(d) || []; return evs.length ? evs.map(({ c, e }) => evRow(c, e, d, e.time, from)) : [el('div', { class: 'empty' }, 'Nessun evento in questo giorno')]; };
+const dayRows = (d, from) => { const evs = eventsBetween(d, d).get(d) || []; return evs.length ? evs.map(({ c, e, day, time }) => evRow(c, e, day, time, from)) : [el('div', { class: 'empty' }, 'Nessun evento in questo giorno')]; };
 let agendaDay = null;
 function renderAgenda() {
   if (state.sel == null) return;
@@ -349,27 +379,28 @@ function renderAgenda() {
   $('#monthPane').classList.toggle('bare', none);
   if (none && wide()) { agendaDay = null; return; }
   const d = state.sel, body = $('#agendaBody'), top = d === agendaDay ? body.scrollTop : 0; agendaDay = d;
-  $('#agendaTitle').textContent = cap(longDate(d)) + (d === today() ? ' · oggi' : '');
+  $('#agendaTitle').textContent = cap(longDate(d)) + (d === today() ? ' · oggi' : '') + (state.vtz ? ' · ora di ' + cityOf(state.vtz) : '');
   body.replaceChildren(...dayRows(d, 'month')); body.scrollTop = top;
 }
 function renderList(toNow) {
-  const all = state.cal === ALL, body = $('#listBody'), t = today(), top = body.scrollTop;
+  const all = state.cal === ALL, body = $('#listBody'), t = today(), top = body.scrollTop, V = viewTz();
   $('#listTitle').textContent = all ? 'Tutti gli eventi' : cals.get(state.cal).name;
   $('#listMenu').classList.toggle('hidden', all);
   // all the events: those of the calendars shown, mixed in one list by date, each with its calendar's colour
   const rows = [];
-  for (const c of all ? calendars().filter(x => !x.hidden) : [cals.get(state.cal)]) for (const e of evList(c)) { const n = nextOcc(e, t), day = n != null ? n : prevOcc(e, t); if (day != null) rows.push({ c, e, day }); }
-  rows.sort((a, b) => a.day - b.day || (a.e.time || '').localeCompare(b.e.time || '') || a.c.order - b.c.order || collator.compare(a.e.title, b.e.title));
+  for (const c of all ? calendars().filter(x => !x.hidden) : [cals.get(state.cal)]) for (const e of evList(c)) { const n = nextOcc(e, t), day = n != null ? n : prevOcc(e, t); if (day != null) { const s = seen(e, day, V); rows.push({ c, e, day, vday: s.day, time: s.time }); } }
+  rows.sort((a, b) => a.vday - b.vday || (a.time || '').localeCompare(b.time || '') || a.c.order - b.c.order || collator.compare(a.e.title, b.e.title));
   if (!rows.length) { body.replaceChildren(el('div', { class: 'empty' }, all ? (calendars().some(x => !x.hidden) ? 'Nessun evento' : 'Tutti i calendari sono nascosti') : 'Questo calendario è ancora vuoto')); return; }
   const out = []; let mo = '', now = null;
-  for (const { c, e, day } of rows) {
+  for (const { c, e, day, vday, time } of rows) {
     if (!now && day >= t) { now = el('div', { class: 'now' }, 'Da oggi'); if (out.length) out.push(now); mo = ''; }
-    const P = parts(day), k = `${MONTHS[P.m - 1]} ${P.y}`;
+    const P = parts(vday), k = `${MONTHS[P.m - 1]} ${P.y}`;
     if (k !== mo) { mo = k; out.push(el('h2', {}, cap(k))); }
     // just the name, the day and the hour, if it has one; a repeated event shows its next day
-    out.push(evRow(c, e, day, cap(longDate(day, false)) + (e.time ? ', ' + e.time : ''), 'list'));
+    out.push(evRow(c, e, day, cap(longDate(vday, false)) + (time ? ', ' + time : ''), 'list'));
   }
   if (!now) { now = el('div', { class: 'now' }, 'Nessun evento da oggi in poi'); out.push(now); }
+  if (state.vtz) out.unshift(el('p', { class: 'zonenote' }, `Orari di ${zoneLabel(state.vtz)}`));
   body.replaceChildren(...out);
   if (toNow) body.scrollTop = now.isConnected ? Math.max(0, now.offsetTop - (now.nextSibling ? 8 : body.clientHeight - 80)) : 0; else body.scrollTop = top;
 }
@@ -392,7 +423,7 @@ const floatAgain = (f, day) => iso(floatDay(f, periodOf(f, day))); // the same y
 function openEvent(s) {
   const c = cals.get(s.cal), e = s.id ? c && c.events.get(s.id) : null;
   if (!c || (s.id && !e) || s.day == null) return false;
-  const h = new Date().getHours(), time = p2(h < 23 ? h + 1 : 9) + ':00', date = iso(s.day);
+  const h = +local(Date.now()).time.slice(0, 2), time = p2(h < 23 ? h + 1 : 9) + ':00', date = iso(s.day);
   const v = e ? { title: e.title, cal: c.id, notes: e.notes, date, allday: !e.time, time: e.time || time, on: !!e.notify, notify: e.notify || e.time || '09:00', alerts: e.alerts.map(a => ({ ...a })), base: e.base }
     : { title: '', cal: c.id, notes: '', date, allday: false, time, on: true, notify: time, alerts: [], base: 'event' };
   v.rep = e && e.rrule ? ruleToForm(e.rrule, date) || { freq: 'x', rule: withUntil(e.rrule, null), until: parseRule(e.rrule).until != null ? iso(parseRule(e.rrule).until) : null } : null;
@@ -412,7 +443,7 @@ async function mayLeave() {
 }
 /* ---------- putting a notification off ---------- */
 const snoozed = (cal, id, day) => { const s = snoozes.get(snoozeKey(cal, id, day)); return s && s.ts > Date.now() ? s : null; };
-const sayWhen = (ts, sep) => { const d = new Date(ts), day = ymd(d.getFullYear(), d.getMonth() + 1, d.getDate()), k = day - today(); return (k === 0 ? 'oggi' : k === 1 ? 'domani' : longDate(day, false)) + sep + p2(d.getHours()) + ':' + p2(d.getMinutes()); };
+const sayWhen = (ts, sep) => { const l = local(ts), k = l.day - today(); return (k === 0 ? 'oggi' : k === 1 ? 'domani' : longDate(l.day, false)) + sep + l.time; };
 function keepSnooze(cal, id, day, ts) { const s = { cal, id, day, ts, u: Date.now() }; snoozes.set(snoozeKey(cal, id, day), s); writeFile(SNOOZE, snoozeText(snoozes)); dataChanged(); return s; }
 async function snooze(cal, id, day, ts) { // ts 0 = call it off
   const old = snoozed(cal, id, day), live = old && liveSnoozes().includes(old), before = live ? snoozeJob(old) : null, s = keepSnooze(cal, id, day, ts);
@@ -422,14 +453,14 @@ async function snooze(cal, id, day, ts) { // ts 0 = call it off
   if (!await sendSnooze(s, before, old)) toast(ts ? 'Il rinvio è salvato, ma per inviarlo serve la connessione: riapri l’app quando sei online' : 'Senza connessione il rinvio potrebbe arrivare lo stesso', true);
 }
 async function askMoment(cur) {
-  const d = new Date(cur || Math.ceil((Date.now() + 36e5) / 3e5) * 3e5);
-  let day = iso(ymd(d.getFullYear(), d.getMonth() + 1, d.getDate())), time = p2(d.getHours()) + ':' + p2(d.getMinutes()), ts = 0;
+  const l = local(cur || Math.ceil((Date.now() + 36e5) / 3e5) * 3e5);
+  let day = iso(l.day), time = l.time, ts = 0;
   const ok = await ask({ title: 'Quando te lo ricordo?', focus: false, body: el('div', { class: 'cols', style: 'margin-top:14px' }, dateInput(day, x => { day = x; }, 'Giorno del promemoria', 'snDate'), timeInput(time, x => { time = x; }, 'Ora del promemoria', 'snTime')),
     buttons: [CANCEL, { label: 'Conferma', value: 'ok', primary: true, check: () => { ts = at(dn(day), time); if (ts > Date.now() && ts < Date.now() + 364 * DAY) return true; toast(ts > Date.now() ? 'Scegli una data entro un anno' : 'Scegli un momento futuro', true); return false; } }] });
   return ok ? ts : 0;
 }
 function seg(items, cur, fn, label) { return el('div', { class: 'seg', role: 'group', 'aria-label': label }, items.map(([k, t]) => el('button', { type: 'button', 'aria-pressed': String(k === cur), onclick: () => fn(k) }, t))); }
-function sel(items, cur, fn, label) { const s = el('select', { 'aria-label': label }, items.map(([k, t]) => el('option', { value: k }, t))); s.value = cur; s.addEventListener('change', () => fn(s.value)); return s; }
+function sel(items, cur, fn, label, id) { const s = el('select', { 'aria-label': label, ...(id ? { id } : {}) }, items.map(([k, t]) => el('option', { value: k }, t))); s.value = cur; s.addEventListener('change', () => fn(s.value)); return s; }
 function ruleOf(v) { return !v.rep ? null : v.rep.freq === 'x' ? withUntil(v.rep.rule, v.rep.until ? dn(v.rep.until) : null) : formToRule(v.rep, v.date); }
 const draftEvent = v => cleanEvent({ id: 'x', title: v.title.trim(), date: v.date, time: v.allday ? null : v.time, notes: v.notes.trim(), rrule: ruleOf(v), notify: v.on ? v.notify : null, alerts: v.on ? v.alerts : [], base: v.base });
 // the day the event really starts: the first one, from the date chosen, that fits the rule
@@ -528,7 +559,7 @@ const say = s == null ? 'Con queste scelte l’evento non cade mai: controlla la
       if (v.alerts.length && !v.allday && v.notify !== v.time) kids.push(el('p', { class: 'hint', style: 'margin:0 0 6px' }, 'Conta gli avvisi da:'), seg([['event', `Ora dell'evento (${v.time})`], ['notify', `Notifica (${v.notify})`]], v.base, k => { v.base = k; drawBell(); check(); }, 'Conta gli avvisi da'));
       v.alerts.forEach((a, i) => {
         const line = el('p', { class: 'when' });
-        const tell = () => { const ts = alertTime({ ...e, alerts: v.alerts }, day, a), d = new Date(ts); line.textContent = `${cap(longDate(ymd(d.getFullYear(), d.getMonth() + 1, d.getDate())))}, ${p2(d.getHours())}:${p2(d.getMinutes())}${past(ts) ? ' (già passato)' : ''}`; };
+        const tell = () => { const ts = alertTime({ ...e, alerts: v.alerts }, day, a), d = local(ts); line.textContent = `${cap(longDate(d.day))}, ${d.time}${past(ts) ? ' (già passato)' : ''}`; };
         const n = el('input', { type: 'number', min: 1, max: 999, value: a.n, inputmode: 'numeric', 'aria-label': `Avviso ${i + 1}: quanto prima`, oninput: () => { const x = parseInt(n.value, 10); if (x > 0 && x < 1000) { a.n = x; tell(); check(); } }, onchange: () => { n.value = a.n; settle(); } });
         tell();
         kids.push(el('div', { class: 'alert' }, el('div', { class: 'cols' }, n, sel(Object.entries(UNITS).map(([k, u]) => [k, u[a.n === 1 ? 0 : 1]]), a.u, k => { a.u = k; drawBell(); check(); }, 'Unità di tempo'), el('span', { class: 'fix' }, 'prima'),
@@ -633,7 +664,7 @@ async function deleteEvent() {
 // while the app is open they appear inside it; with the app closed the service sends them (push.js)
 let fireCache = null, lastTick = Date.now(), swReg = null;
 const firedWords = (f, e) => {
-  const when = e.time ? `${longDate(f.day, false)}, ${e.time}` : longDate(f.day, false), fd = new Date(f.ts), d = f.day - ymd(fd.getFullYear(), fd.getMonth() + 1, fd.getDate());
+  const when = e.time ? `${longDate(f.day, false)}, ${e.time}` : longDate(f.day, false), d = f.day - local(f.ts).day;
   return cap((d === 0 ? 'oggi' + (e.time ? ', ' + e.time : '') : d === 1 ? 'domani' + (e.time ? ', ' + e.time : '') : when)) + (e.time ? '' : ' · tutto il giorno');
 };
 function tick() {
@@ -695,7 +726,7 @@ async function exportDialog(ids) {
 // everything: one .ics per calendar, readable by other programs, plus what only this app knows
 function exportArchive() {
   const list = calendars(), n = uniqueNames(list, '.ics');
-  const man = { app: 'calendario', version: 1, exported: new Date().toISOString(), settings: { accent: prefs.accent, colors: prefs.colors }, calendars: list.map((c, i) => ({ file: n[i], id: c.id, name: c.name, color: c.color, hidden: c.hidden, muted: c.muted, order: c.order })) };
+  const man = { app: 'calendario', version: 1, exported: new Date().toISOString(), settings: { accent: prefs.accent, colors: prefs.colors, tz: prefs.tz }, calendars: list.map((c, i) => ({ file: n[i], id: c.id, name: c.name, color: c.color, hidden: c.hidden, muted: c.muted, order: c.order })) };
   deliver(`Archivio calendario ${stamp()}.zip`, makeZip([{ name: 'calendario.json', text: JSON.stringify(man, null, 1) }, ...list.map((c, i) => ({ name: n[i], text: toICS(forExport(c)) }))]));
 }
 let importInto = null;
@@ -748,7 +779,7 @@ async function importArchive(man, found) {
     Object.assign(c, { name: String(m.name || f.name), color: isHex(m.color) ? m.color : c.color, hidden: !!m.hidden, muted: !!m.muted, order: Number(m.order) || c.order, updated: Date.now() });
     putEvents(c, f.events);
   }
-  const s = man.settings || {}; savePrefs({ accent: isHex(s.accent) ? s.accent : null, colors: (Array.isArray(s.colors) ? s.colors : []).filter(isHex) });
+  const s = man.settings || {}; savePrefs({ accent: isHex(s.accent) ? s.accent : null, colors: (Array.isArray(s.colors) ? s.colors : []).filter(isHex), tz: tzOk(s.tz) ? s.tz : null });
   if (!$('#settingsPane').classList.contains('hidden')) renderSettings();
   if (state.view !== 'month' && state.view !== 'cals') go({ view: 'month' }, true); else refresh();
   toast('Archivio ripristinato');
@@ -778,6 +809,8 @@ function renderSettings() {
   const showB = el('button', { type: 'button', class: 'pill-btn flat fix', onclick: () => { const s = tok.type === 'password'; tok.type = s ? 'text' : 'password'; showB.textContent = s ? 'Nascondi' : 'Mostra'; } }, 'Mostra');
   $('#setBody').replaceChildren(
     group("Colore d'accento", colorPicker(prefs.accent, h => savePrefs({ accent: h }), true)),
+    group('Fuso orario degli eventi', sel(zoneItems([['', `Del dispositivo · ${zoneLabel(DEV_TZ)}`]]), prefs.tz || '', k => { savePrefs({ tz: k || null }); state.vtz = null; dataChanged(); refresh(); }, 'Fuso orario degli eventi', 'prefTz'),
+      hint('Gli orari di tutti gli eventi e delle notifiche si intendono in questo fuso. Gli eventi non vengono modificati.')),
     pushGroup(),
     group('Archivio completo', hint('Tutti i calendari e le impostazioni dell’app in un solo file .zip. Le credenziali non vengono mai incluse.'),
       el('div', { class: 'row-btns' }, el('button', { class: 'primary', id: 'expAll', onclick: exportArchive }, 'Esporta tutto'), el('button', { onclick: () => pickFiles() }, 'Importa archivio…'))),

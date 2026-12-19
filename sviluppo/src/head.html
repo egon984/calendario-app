@@ -72,6 +72,18 @@ header.bar {
 header.bar h1 { font-size: 18px; font-weight: 700; margin: 0 8px; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .icon-btn { width: 44px; height: 44px; border: 0; border-radius: 10px; background: transparent; display: inline-flex; align-items: center; justify-content: center; flex: none; padding: 0; }
 .icon-btn:active { background: var(--sel); }
+.tzpick { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px 0 10px; border-radius: 999px; background: var(--hover); color: var(--fg); font-weight: 600; flex: none; max-width: 34vw; margin: 0 4px; }
+.tzpick svg { order: -1; width: 18px; height: 18px; flex: none; }
+.tzpick b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.tzpick select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
+.tzpick.on { background: var(--accent); color: var(--accent-fg); }
+.tzpick i { display: none; font-style: normal; white-space: nowrap; }
+/* on the phone the bar has little room: the globe alone, and the offset when the view looks from another zone */
+@media (max-width: 859px), (max-height: 520px) and (pointer: coarse) {
+  .tzpick { padding: 0 9px; margin: 0 2px; }
+  .tzpick b { display: none; }
+  .tzpick i { display: none !important; }
+}
 .icon-btn.spin svg { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .pill-btn { border: 0; border-radius: 999px; padding: 8px 16px; background: var(--accent); color: var(--accent-fg); font-weight: 600; flex: none; }
@@ -200,6 +212,7 @@ header.bar h1 { font-size: 18px; font-weight: 700; margin: 0 8px; flex: 1; min-w
 .ev.past { opacity: .6; }
 .ev.on, .ev.on:hover { background: color-mix(in srgb, var(--c) 18%, transparent); opacity: 1; } /* the event last opened, as in the sidebar */
 .evs h2 { font-size: 14px; color: var(--dim); font-weight: 650; padding: 14px 10px 4px; margin-top: 0; margin-bottom: 0; }
+.zonenote { color: var(--accent); font-size: 13px; font-weight: 650; padding: 10px 10px 0; }
 .now { display: flex; align-items: center; gap: 10px; color: var(--accent); font-size: 13px; font-weight: 650; padding: 12px 10px 4px; }
 .now::after { content: ""; flex: 1; height: 2px; background: var(--accent); border-radius: 2px; }
 .empty { color: var(--dim); text-align: center; padding: 48px 24px; }
@@ -350,6 +363,7 @@ try { if (localStorage.getItem('cal.lock')) document.documentElement.classList.a
       <button id="monthTitle" aria-label="Vai a una data" title="Vai a una data"></button>
       <span class="grow"></span>
       <span class="net hidden phone-only"></span>
+      <label class="tzpick" id="monthTz" data-i="globe"><b></b><i></i><select aria-label="Fuso orario della vista"></select></label>
       <button class="pill-btn flat" id="todayBtn">Oggi</button>
       <button class="icon-btn desk-only" id="prevM" data-i="left" aria-label="Mese precedente" title="Mese precedente"></button>
       <button class="icon-btn desk-only" id="nextM" data-i="right" aria-label="Mese successivo" title="Mese successivo"></button>
@@ -366,6 +380,7 @@ try { if (localStorage.getItem('cal.lock')) document.documentElement.classList.a
     <header class="bar">
       <button class="icon-btn phone-only" data-back data-i="left" aria-label="Indietro"></button>
       <h1 id="listTitle"></h1>
+      <label class="tzpick" id="listTz" data-i="globe"><b></b><i></i><select aria-label="Fuso orario della vista"></select></label>
       <button class="icon-btn" id="listMenu" data-i="dots" aria-label="Azioni sul calendario" title="Azioni sul calendario"></button>
     </header>
     <div class="evs" id="listBody"></div>

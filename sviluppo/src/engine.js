@@ -8,7 +8,7 @@ const parts = n => { const d = new Date(n * DAY); return { y: d.getUTCFullYear()
 const iso = n => { const x = parts(n); return `${String(x.y).padStart(4, '0')}-${p2(x.m)}-${p2(x.d)}`; };
 const wdOf = n => (((n + 3) % 7) + 7) % 7 + 1; // 1 Monday … 7 Sunday
 const dim = (y, m) => ymd(y, m + 1, 1) - ymd(y, m, 1);
-const today = () => { const d = new Date(); return ymd(d.getFullYear(), d.getMonth() + 1, d.getDate()); };
+const today = () => { if (EVTZ) return local(Date.now(), EVTZ).day; const d = new Date(); return ymd(d.getFullYear(), d.getMonth() + 1, d.getDate()); };
 const isIso = s => typeof s === 'string' && /^\d{4}-\d\d-\d\d$/.test(s) && iso(dn(s)) === s;
 const isTime = s => typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
 const MONTHS = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
@@ -212,7 +212,34 @@ function ruleText(ev, withEnd = true) {
 /* =================== notifications =================== */
 const UNITS = { m: ['minuto', 'minuti'], h: ['ora', 'ore'], d: ['giorno', 'giorni'], w: ['settimana', 'settimane'] };
 const unitText = a => `${a.n} ${UNITS[a.u][a.n === 1 ? 0 : 1]}`;
-const at = (day, time, mins = 0) => { const P = parts(day); return new Date(P.y, P.m - 1, P.d, +time.slice(0, 2), +time.slice(3, 5) - mins).getTime(); };
+// a time of the day → a moment, in the zone of the events. Left to the device (the default), exactly as always
+const at = (day, time, mins = 0) => { const P = parts(day); if (EVTZ) { const ts = zoned(P.y, P.m, P.d, +time.slice(0, 2), +time.slice(3, 5) - mins, EVTZ); if (ts != null) return ts; } return new Date(P.y, P.m - 1, P.d, +time.slice(0, 2), +time.slice(3, 5) - mins).getTime(); };
+/* =================== time zones =================== */
+// the events have no zone of their own: their times are read in the one of the preference, or in the device's. Nothing in them ever changes
+const DEV_TZ = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; } })();
+let EVTZ = null; // null: the device's
+const tzOk = tz => { if (typeof tz !== 'string' || !tz || tz.length > 60) return false; try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true; } catch { return false; } };
+const setEventZone = tz => { EVTZ = tzOk(tz) && tz !== DEV_TZ ? tz : null; };
+const evZone = () => EVTZ || DEV_TZ;
+const zoneFmt = new Map();
+// a moment → { day, time } in a zone (the events' one when not given)
+function local(ts, tz = EVTZ) {
+  if (!tz || tz === DEV_TZ) { const d = new Date(ts); return { day: ymd(d.getFullYear(), d.getMonth() + 1, d.getDate()), time: p2(d.getHours()) + ':' + p2(d.getMinutes()) }; }
+  let f = zoneFmt.get(tz);
+  if (!f) { try { f = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }); } catch { return local(ts, null); } zoneFmt.set(tz, f); }
+  const o = {}; for (const x of f.formatToParts(ts)) o[x.type] = +x.value;
+  return { day: ymd(o.year, o.month, o.day), time: p2(o.hour % 24) + ':' + p2(o.minute) };
+}
+// one occurrence as a view in another zone shows it; whole days never move
+function seen(ev, day, tz) {
+  if (!ev.time || (tz || DEV_TZ) === evZone()) return { day, time: ev.time || null };
+  return local(at(day, ev.time), tz);
+}
+const cityOf = tz => (tz || DEV_TZ).split('/').pop().replace(/_/g, ' ');
+function offsetOf(tz, ts = Date.now()) {
+  try { const p = new Intl.DateTimeFormat('en-US', { timeZone: tz || DEV_TZ, timeZoneName: 'shortOffset' }).formatToParts(ts).find(x => x.type === 'timeZoneName'); return p ? p.value.replace('GMT', 'UTC') : ''; } catch { return ''; }
+}
+function allZones() { let l = []; try { l = Intl.supportedValuesOf('timeZone'); } catch {} if (!l.includes(DEV_TZ)) l.push(DEV_TZ); return l; }
 // when one alert goes off: days and weeks move the date, so the hour stays the same across daylight saving
 function alertTime(ev, day, a) {
   const ref = ev.time && ev.base !== 'notify' ? ev.time : ev.notify;
@@ -230,7 +257,7 @@ function firesOn(ev, day) {
 function firesBetween(ev, from, to) {
   if (!ev.notify) return [];
   const spread = Math.max(0, ...(ev.alerts || []).map(a => a.n * { m: 1 / 1440, h: 1 / 24, d: 1, w: 7 }[a.u]));
-  const day = ts => { const d = new Date(ts); return ymd(d.getFullYear(), d.getMonth() + 1, d.getDate()); };
+  const day = ts => local(ts).day;
   const out = [];
   for (const d of expand(ev, day(from) - 1, day(to) + Math.ceil(spread) + 1)) for (const f of firesOn(ev, d)) if (f.ts > from && f.ts <= to) out.push({ ...f, day: d });
   return out;
@@ -265,16 +292,17 @@ function trigger(ms) {
 }
 function toICS(cal) {
   const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//egon984//Calendario//IT', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:' + icsEsc(cal.name), 'X-APPLE-CALENDAR-COLOR:' + cal.color];
-  try { L.push('X-WR-TIMEZONE:' + Intl.DateTimeFormat().resolvedOptions().timeZone); } catch {}
+  L.push('X-WR-TIMEZONE:' + evZone());
+  const zp = EVTZ ? ';TZID=' + EVTZ : ''; // with the device's zone the times stay floating, as they always were
   const now = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
   for (const ev of cal.list) {
     const d = ev.date.replace(/-/g, ''), tm = ev.time ? 'T' + ev.time.replace(':', '') + '00' : '';
-    L.push('BEGIN:VEVENT', 'UID:' + icsEsc(ev.id), 'DTSTAMP:' + now, ev.time ? `DTSTART:${d}${tm}` : 'DTSTART;VALUE=DATE:' + d);
+    L.push('BEGIN:VEVENT', 'UID:' + icsEsc(ev.id), 'DTSTAMP:' + now, ev.time ? `DTSTART${zp}:${d}${tm}` : 'DTSTART;VALUE=DATE:' + d);
     if (!ev.time) L.push('DTEND;VALUE=DATE:' + iso(dn(ev.date) + 1).replace(/-/g, ''));
     L.push('SUMMARY:' + icsEsc(ev.title));
     if (ev.notes) L.push('DESCRIPTION:' + icsEsc(ev.notes));
     if (ev.rrule) L.push('RRULE:' + ev.rrule.replace(/UNTIL=(\d{8})/, (m, x) => 'UNTIL=' + x + (ev.time ? 'T235959' : '')));
-    for (const x of ev.ex) L.push(ev.time ? `EXDATE:${x.replace(/-/g, '')}${tm}` : 'EXDATE;VALUE=DATE:' + x.replace(/-/g, ''));
+    for (const x of ev.ex) L.push(ev.time ? `EXDATE${zp}:${x.replace(/-/g, '')}${tm}` : 'EXDATE;VALUE=DATE:' + x.replace(/-/g, ''));
     // our own fields, so that coming back here nothing is lost; the VALARMs are for the other programs
     L.push('X-CALENDARIO-AVVISI:' + icsEsc(JSON.stringify({ notify: ev.notify, alerts: ev.alerts, base: ev.base })));
     const t0 = at(dn(ev.date), ev.time || '00:00');
@@ -303,8 +331,8 @@ function icsDate(v, prm = {}) {
   if (m[7]) ts = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
   else if (prm.TZID) ts = zoned(+m[1], +m[2], +m[3], +m[4], +m[5], prm.TZID);
   if (ts == null) return { day, time: m[4] + ':' + m[5], shift: 0 };
-  const d = new Date(ts), nd = ymd(d.getFullYear(), d.getMonth() + 1, d.getDate());
-  return { day: nd, time: p2(d.getHours()) + ':' + p2(d.getMinutes()), shift: nd - day };
+  const l = local(ts);
+  return { day: l.day, time: l.time, shift: l.day - day };
 }
 function durMin(s) {
   const m = (s || '').trim().match(/^([+-]?)P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/i);
@@ -354,7 +382,7 @@ function parseICS(text) {
     // what the app has no field for goes to the notes
     let end = g('DTEND') && icsDate(g('DTEND').val, g('DTEND').prm);
     const dur = g('DURATION') && durMin(g('DURATION').val);
-    if (!end && dur) { if (start.time) { const d = new Date(at(start.day, start.time) + dur * 6e4); end = { day: ymd(d.getFullYear(), d.getMonth() + 1, d.getDate()), time: p2(d.getHours()) + ':' + p2(d.getMinutes()) }; } else end = { day: start.day + Math.round(dur / 1440), time: null }; }
+    if (!end && dur) { if (start.time) end = local(at(start.day, start.time) + dur * 6e4); else end = { day: start.day + Math.round(dur / 1440), time: null }; }
     if (end && start.time && end.time && (end.day > start.day || end.time > start.time)) extra.push('Fine: ' + (end.day === start.day ? end.time : `${longDate(end.day)}, ${end.time}`));
     if (end && !start.time && end.day > start.day + 1) extra.push('Fine: ' + longDate(end.day - 1));
     if (g('LOCATION') && g('LOCATION').val.trim()) extra.push('Luogo: ' + icsUn(g('LOCATION').val).replace(/\s*\n\s*/g, ', ').trim());

@@ -1,6 +1,6 @@
 import fs from 'fs'; import vm from 'vm'; import assert from 'assert'; import { execFileSync } from 'child_process';
 const src = fs.readFileSync(new URL('../src/engine.js', import.meta.url), 'utf8');
-const names = 'dn iso expand nextOcc prevOcc ruleToForm formToRule ruleText firesOn firesBetween toICS parseICS toCSV parseCSV cleanEvent dropCount wdOf today at'.split(' ');
+const names = 'dn iso expand nextOcc prevOcc ruleToForm formToRule ruleText firesOn firesBetween toICS parseICS toCSV parseCSV cleanEvent dropCount wdOf today at local seen setEventZone evZone DEV_TZ tzOk cityOf offsetOf'.split(' ');
 const E = vm.runInThisContext(`(()=>{${src};return {${names}}})()`);
 let n = 0; const ok = (a, b, m) => { assert.deepStrictEqual(a, b, m); n++; };
 const X = (date, rrule, a, b, ex = []) => E.expand({ date, rrule, ex }, E.dn(a), E.dn(b)).map(E.iso);
@@ -106,4 +106,31 @@ ok(csv[0].events.map(e => [e.title, e.date, e.time]), list.map(e => [e.title, e.
 ok(E.parseCSV('Nome;Data;Ora\nCena;03/12/2026;20:30\nPranzo;25/12/2026;\n')[0].events.map(e => [e.date, e.time]), [['2026-12-03', '20:30'], ['2026-12-25', null]]);
 ok(E.parseCSV('Subject,Start Date,Start Time,End Date,End Time\nDinner,12/03/2026,8:30 PM,12/03/2026,9:30 PM\n')[0].events.map(e => [e.date, e.time, e.notes]), [['2026-12-03', '20:30', 'Fine: 21:30']]);
 assert.throws(() => E.parseICS('ciao')); n++;
+// the zone of the events: left to the device, everything is exactly as before
+ok(E.DEV_TZ, 'Europe/Rome', 'le prove girano con TZ=Europe/Rome');
+const plain = (d, t, m = 0) => new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8), +t.slice(0, 2), +t.slice(3) - m).getTime();
+const cases2 = [['2027-03-28', '09:00', 0], ['2027-10-31', '02:30', 0], ['2027-03-28', '02:30', 0], ['2026-12-19', '10:00', 180]];
+for (const [d, t, m] of cases2) ok(E.at(E.dn(d), t, m), plain(d, t, m), 'col fuso del dispositivo come prima ' + d + ' ' + t);
+E.setEventZone('Europe/Rome'); ok(E.evZone(), 'Europe/Rome'); for (const [d, t, m] of cases2) ok(E.at(E.dn(d), t, m), plain(d, t, m), 'Roma scelta su un dispositivo a Roma: uguale');
+const ev1 = { date: '2027-01-15', time: '20:00', notify: '20:00', alerts: [{ n: 1, u: 'd' }], base: 'event', rrule: 'FREQ=WEEKLY', ex: [] };
+const before = E.firesBetween(ev1, Date.UTC(2027, 0, 1), Date.UTC(2027, 1, 1));
+ok(E.seen(ev1, E.dn('2027-01-15'), 'Europe/Rome'), { day: E.dn('2027-01-15'), time: '20:00' }, 'vista nello stesso fuso');
+ok(E.seen(ev1, E.dn('2027-01-15'), 'America/New_York'), { day: E.dn('2027-01-15'), time: '14:00' }, 'vista da New York');
+ok(E.seen(ev1, E.dn('2027-01-15'), 'Asia/Tokyo'), { day: E.dn('2027-01-16'), time: '04:00' }, 'vista da Tokyo: il giorno dopo');
+ok(E.seen(ev1, E.dn('2027-03-19'), 'America/New_York').time, '15:00', 'settimane in cui solo gli Stati Uniti hanno cambiato ora');
+ok(E.seen({ ...ev1, time: null }, E.dn('2027-01-15'), 'Asia/Tokyo'), { day: E.dn('2027-01-15'), time: null }, 'tutto il giorno non si sposta');
+// the same events read in another zone: the moments move, the events do not
+E.setEventZone('America/New_York');
+ok(new Date(E.at(E.dn('2027-01-15'), '09:00')).toISOString(), '2027-01-15T14:00:00.000Z', 'fuso degli eventi New York');
+ok(E.firesBetween(ev1, Date.UTC(2027, 0, 1), Date.UTC(2027, 1, 1)).map(f => f.ts - 6 * 36e5), before.map(f => f.ts), 'notifiche spostate di 6 ore, stessi giorni');
+ok(E.local(Date.UTC(2027, 0, 16, 3)).day, E.dn('2027-01-15'), 'oggi a New York è ancora ieri a Roma');
+{ const t = E.toICS({ name: 'Z', color: '#000000', list: [E.cleanEvent({ ...ev1, id: 'n', title: 'Cena' })] });
+  ok(/DTSTART;TZID=America\/New_York:20270115T200000/.test(t) && /X-WR-TIMEZONE:America\/New_York/.test(t), true, 'esportato con il fuso degli eventi');
+  ok(E.parseICS(t).events.map(e => [e.date, e.time]), [['2027-01-15', '20:00']], 'e reimportato uguale'); }
+E.setEventZone(null);
+{ const t = E.toICS({ name: 'Z', color: '#000000', list: [E.cleanEvent({ ...ev1, id: 'n', title: 'Cena' })] }); ok(/DTSTART:20270115T200000/.test(t), true, 'col dispositivo gli orari restano come prima'); }
+ok(E.firesBetween(ev1, Date.UTC(2027, 0, 1), Date.UTC(2027, 1, 1)), before, 'e di nuovo identiche');
+const old = { id: 'v', title: 'Vecchio', date: '2026-12-16', time: '09:00', notes: '', rrule: null, ex: [], notify: '09:00', alerts: [], base: 'event', u: 1 };
+ok(JSON.stringify(E.cleanEvent(old)), JSON.stringify(old), 'gli eventi non hanno campi nuovi');
+
 console.log(n, 'prove OK');

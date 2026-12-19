@@ -21,6 +21,7 @@ const ICONS = {
   dots: '<circle cx="12" cy="5" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="12" cy="19" r="1.2"/>',
   refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>',
   gear: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.8"/><circle cx="8" cy="17" r="2.8"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/>',
   side: '<path d="M4 6h16M4 12h16M4 18h10"/>', left: '<path d="m15 18-6-6 6-6"/>', right: '<path d="m9 6 6 6-6 6"/>', down: '<path d="m6 9 6 6 6-6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>', check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
   month: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/>',
@@ -53,7 +54,7 @@ const files = new Map(); // path → { path, text, sha, dirty, deleted }
 const SETTINGS = 'impostazioni.json';
 const calPath = id => `calendari/${id}.json`;
 const isCalFile = p => /^calendari\/[\w-]+\.json$/.test(p);
-const prefs = { accent: null, colors: [], updated: 0 };
+const prefs = { accent: null, colors: [], tz: null, updated: 0 }; // tz: the zone the times of the events are read in; null, the device's
 const calendars = () => [...cals.values()].sort((a, b) => a.order - b.order || collator.compare(a.name, b.name));
 const evList = c => [...c.events.values()];
 
@@ -112,10 +113,10 @@ function removeFile(path) {
   if (r.sha) { Object.assign(r, { deleted: true, dirty: true }); persist(r); scheduleSync(1500); } else dropFile(path);
 }
 function unload(path) { if (isCalFile(path)) cals.delete(path.slice(10, -5)); else if (DEV.test(path)) devs.delete(path.match(DEV)[1]); else if (path === SNOOZE) snoozes.clear(); }
-function savePrefs(change) { Object.assign(prefs, change, { updated: Date.now() }); writeFile(SETTINGS, JSON.stringify(prefs, null, 1) + '\n'); applyAccent(); }
+function savePrefs(change) { Object.assign(prefs, change, { updated: Date.now() }); writeFile(SETTINGS, JSON.stringify(prefs, null, 1) + '\n'); applyAccent(); setEventZone(prefs.tz); }
 function load(path, text) { // a file that arrived → what the app shows
   try {
-    if (path === SETTINGS) { const d = JSON.parse(text); prefs.accent = isHex(d.accent) ? d.accent : null; prefs.colors = (Array.isArray(d.colors) ? d.colors : []).filter(isHex).slice(-20); prefs.updated = Number(d.updated) || 0; applyAccent(); }
+    if (path === SETTINGS) { const d = JSON.parse(text); prefs.accent = isHex(d.accent) ? d.accent : null; prefs.colors = (Array.isArray(d.colors) ? d.colors : []).filter(isHex).slice(-20); prefs.tz = tzOk(d.tz) ? d.tz : null; setEventZone(prefs.tz); prefs.updated = Number(d.updated) || 0; applyAccent(); }
     else if (path === SNOOZE) { const m = readSnoozes(text); snoozes.clear(); for (const [k, s] of m) snoozes.set(k, s); }
     else if (DEV.test(path)) { const d = JSON.parse(text); if (d.removed) devs.delete(path.match(DEV)[1]); else if (d.id === path.match(DEV)[1] && d.secret && d.endpoint && d.p256dh && d.auth) devs.set(d.id, { ...d, name: String(d.name || 'Dispositivo') }); }
     else cals.set(path.slice(10, -5), parseCal(text, path));
